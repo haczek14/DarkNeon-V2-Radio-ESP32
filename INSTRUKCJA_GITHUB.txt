@@ -1,0 +1,49 @@
+DarkNeon V2 by Haczek - jak wrzucic radio na GitHub i wydawac aktualizacje (krok po kroku)
+
+KROK 1. Repozytorium (raz)
+ 1. Zaloguj sie na github.com jako haczek14. Prawy gorny rog: "+" -> "New repository".
+ 2. Repository name: DarkNeon-Radio    Widocznosc: Public    Nic wiecej nie zaznaczaj -> "Create repository".
+    (Jesli nazwiesz je inaczej, wpisz te nazwe w panelu radia: System -> Aktualizacja, pole "Repozytorium GitHub".)
+ 3. Na stronie nowego repozytorium kliknij link "uploading an existing file".
+ 4. Rozpakuj ten zip na komputerze. Przeciagnij do okna przegladarki foldery radio_esp32s3 i docs oraz pliki README.md i INSTRUKCJA_GITHUB.txt.
+ 5. Na dole wpisz opis (np. "wersja 2.20") i kliknij "Commit changes".
+
+KROK 2. Pliki programu (raz na kazda nowa wersje)
+ 1. W Arduino IDE otworz radio_esp32s3.ino (ustawienia plytki jak zawsze, Flash 16 MB, PSRAM OPI).
+ 2. Menu Szkic -> "Eksportuj skompilowane binarium". Poczekaj na koniec kompilacji.
+ 3. Otworz folder szkicu -> podfolder build -> esp32.esp32.esp32s3. Beda tam pliki:
+      radio_esp32s3.ino.bin            (program)
+      radio_esp32s3.ino.bootloader.bin
+      radio_esp32s3.ino.partitions.bin
+ 4. Skopiuj je do folderu docs\firmware i zmien nazwy:
+      radio_esp32s3.ino.bin            -> firmware.bin
+      radio_esp32s3.ino.bootloader.bin -> bootloader.bin
+      radio_esp32s3.ino.partitions.bin -> partitions.bin
+ 5. Czwarty plik: boot_app0.bin. Znajdziesz go tutaj (wklej ta sciezke w pasku Eksploratora, wersja 3.3.12 moze sie roznic):
+      C:\Users\<twoja nazwa>\AppData\Local\Arduino15\packages\esp32\hardware\esp32\3.3.12\tools\partitions\boot_app0.bin
+    Skopiuj go do docs\firmware bez zmiany nazwy.
+ 6. Na GitHubie wejdz w repozytorium -> docs -> firmware -> "Add file" -> "Upload files", przeciagnij te 4 pliki -> "Commit changes".
+
+KROK 3. Strona "Zainstaluj" dla znajomych (raz)
+ 1. Repozytorium -> Settings -> Pages -> Source: "Deploy from a branch" -> Branch: main, folder: /docs -> Save.
+ 2. Po 1-2 minutach strona dziala pod adresem: https://haczek14.github.io/DarkNeon-Radio/
+    To jest link dla znajomych (Chrome lub Edge na komputerze, radio na kablu USB).
+
+KROK 4. Wydanie aktualizacji (Release) - dla radii juz zainstalowanych
+ 1. Zwieksz numer w radio_esp32s3.ino: #define FW_VERSION "2.21"  (zapisz plik).
+ 2. Eksportuj binarium (Krok 2, punkty 1-3). Potrzebny tylko radio_esp32s3.ino.bin.
+ 3. GitHub -> repozytorium -> po prawej "Releases" -> "Create a new release".
+ 4. "Choose a tag": wpisz v2.21 i kliknij "Create new tag". Tytul np. "Nowe motywy". W opisie wypisz zmiany (opis zobaczy sie w panelu radia).
+ 5. Przeciagnij plik radio_esp32s3.ino.bin do pola z plikami i ZMIEN jego nazwe na dokladnie: firmware.bin
+    (na GitHubie nie zmienisz nazwy po wrzuceniu - zmien nazwe na komputerze przed przeciagnieciem).
+ 6. Kliknij "Publish release".
+ 7. W panelu radia: System -> Aktualizacja -> "Sprawdz aktualizacje" -> "Aktualizuj teraz". Radio pobierze program, zrestartuje sie i bedzie mialo nowa wersje.
+
+PIERWSZY TEST (zalecany)
+ - Radio ma teraz wersje 2.20 wgrana kablem. Zrob wydanie v2.21 wedlug Kroku 4 (pamietaj zmienic FW_VERSION na 2.21 PRZED eksportem) i zaktualizuj radio z panelu.
+ - Po restarcie w System -> Aktualizacja powinno byc "Twoja wersja: 2.21".
+
+UWAGI
+ - Numer wersji w szkicu (FW_VERSION) musi byc zgodny z tagiem wydania (v2.21 = 2.21), bo radio porownuje te numery.
+ - Repozytorium musi byc publiczne.
+ - Wersja w docs\manifest.json ("version") to tylko opis strony instalacyjnej.

@@ -1,0 +1,16 @@
+DarkNeon V2 by Haczek
+Copyright (c) 2026 Haczek. Wszelkie prawa zastrzezone. All rights reserved.
+
+Kod zrodlowy wlasny autora (radio_esp32s3.ino, ui.h, web.h, audiohook.h), uklad graficzny, nazwa "DarkNeon V2",
+grafiki i ikony interfejsu stanowia wlasnosc Haczek. Bez pisemnej zgody autora nie wolno ich kopiowac, rozpowszechniac,
+sprzedawac ani publikowac pod inna nazwa. Uzytek prywatny i osobiste modyfikacje wlasnego urzadzenia sa dozwolone.
+Projekt nie jest "ESP radio" ani produktem innego autora.
+
+Skladniki osob trzecich zachowuja wlasne licencje i NIE sa objete powyzszym zastrzezeniem:
+- ESP32-audioI2S (schreibfaul1) - GPL-3.0
+- GFX Library for Arduino (moononournation) - licencja BSD/MIT
+- ArduinoJson (Benoit Blanchon) - MIT
+- Czcionka Inter (The Inter Project Authors) - SIL Open Font License 1.1
+- arduino-esp32 / ESP-IDF (Espressif) - Apache-2.0
+Uwaga: biblioteka ESP32-audioI2S jest na licencji GPL-3.0. Przekazywanie komus gotowego, skompilowanego programu
+(binarki) wymaga wtedy spelnienia warunkow GPL-3.0 dla calosci.

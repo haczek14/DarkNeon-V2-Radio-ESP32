@@ -1,0 +1,1 @@
+Wrzuc tutaj 4 pliki: bootloader.bin, partitions.bin, boot_app0.bin, firmware.bin (patrz README_INSTALACJA.txt, punkt A).
