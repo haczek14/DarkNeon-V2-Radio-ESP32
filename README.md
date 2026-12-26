@@ -1,5 +1,5 @@
-# DarkNeon V2 by Haczek
 
+DarkNeon-V2-Radio-ESP32
 Internetowe radio na ESP32-S3 (ekran 4" ILI9488, DAC PCM5102, dwa enkodery).
 © 2026 Haczek – wszelkie prawa zastrzeżone.
 
