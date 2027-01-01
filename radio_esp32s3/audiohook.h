@@ -15,11 +15,13 @@ template <class T> bool isSpectrum(const typename T::msg_t &, long) { return fal
 template <class T> auto isVuEvt(const typename T::msg_t &m, int) -> decltype((void)T::evt_vu, bool()) { return m.e == T::evt_vu; }
 template <class T> bool isVuEvt(const typename T::msg_t &, long) { return false; }
 
+template <class M> auto specCopy(const M &m, int) -> decltype((void)m.vec1, void()) { for (size_t i = 0; i < 15 && i < m.vec1.size(); i++) spBand[i] = (uint8_t)(m.vec1[i] > 255 ? 255 : m.vec1[i]); spAt = millis(); }
+template <class M> void specCopy(const M &, long) {}
+
 template <class T> auto hookAudio(int) -> decltype((void)T::audio_info_callback, void()) {
   T::audio_info_callback = [](typename T::msg_t m) {
     if (isSpectrum<T>(m, 0)) {   // widmo z biblioteki: 15 pasm
-      for (size_t i = 0; i < 15 && i < m.vec1.size(); i++) spBand[i] = (uint8_t)(m.vec1[i] > 255 ? 255 : m.vec1[i]);
-      spAt = millis(); return;
+      specCopy(m, 0); return;
     }
     if (isVuEvt<T>(m, 0)) return;
     const char *t = msgText(m, 0);

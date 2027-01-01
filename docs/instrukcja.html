@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DarkNeon V2 by Haczek – instrukcja obsługi</title>
+<style>
+body{margin:0;background:#060a14;color:#d8e6ff;font:16px/1.6 system-ui,Segoe UI,Roboto,sans-serif;display:flex;justify-content:center}
+main{width:100%;max-width:860px;padding:28px 20px;box-sizing:border-box}
+h1{font-size:28px;letter-spacing:.08em;background:linear-gradient(90deg,#27c4ff,#ff9f1a);-webkit-background-clip:text;background-clip:text;color:transparent;margin:0 0 4px}
+h2{font-size:21px;color:#27c4ff;margin:0 0 8px} h3{font-size:16px;color:#ff9f1a;margin:18px 0 4px}
+section{border:1px solid #1d3a5c;border-radius:16px;padding:18px 20px;margin:16px 0;background:rgba(20,40,70,.35)}
+li{margin:6px 0} small{color:#8aa4c8} b{color:#fff} a{color:#27c4ff}
+nav a{display:inline-block;margin:4px 14px 4px 0}
+img{display:block;max-width:100%;height:auto;border:1px solid #1d3a5c;border-radius:12px;margin:12px 0}
+.t{overflow-x:auto} table{border-collapse:collapse;width:100%} th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #1d3a5c;vertical-align:top} th{color:#ff9f1a}
+.w{border-left:4px solid #ff9f1a;padding:8px 14px;background:rgba(255,159,26,.08);border-radius:0 10px 10px 0;margin:12px 0}
+footer{color:#8aa4c8;font-size:13px;margin-top:30px}
+@media print{body{background:#fff;color:#111}section{background:none;break-inside:avoid-page}b{color:#000}}
+</style></head><body><main>
+<h1>DARKNEON V2</h1><div style="color:#ff9f1a">by HACZEK – instrukcja obsługi, wersja programu 2.110</div>
+<p><small>Swoją wersję sprawdzisz w panelu: System → Aktualizacja. W starszej wersji części opisanych tu funkcji może nie być. Zrzuty pokazują przykładowe dane.</small></p>
+<nav><a href="#nowe">Co nowego</a><a href="#start">Pierwsze uruchomienie</a><a href="#galki">Gałki</a><a href="#radio">Radio i stacje</a><a href="#wifi">Wi-Fi</a><a href="#pogoda">Pogoda</a><a href="#wyglad">Wygląd</a><a href="#kreator">Własny ekran</a><a href="#zdjecia">Zdjęcia</a><a href="#przyp">Przypomnienia</a><a href="#telefon">Telefon</a><a href="#kopia">Kopia i aktualizacja</a><a href="#problemy">Problemy</a></nav>
+
+<section id="nowe"><h2>Co nowego w 2.109 i 2.110</h2><ul>
+<li><b>Do 6 sieci Wi-Fi.</b> Gdy sieć zniknie, radio wraca do ostatniej, a potem szuka pozostałych.</li>
+<li><b>Powrót po braku prądu.</b> Gdy router wstaje dłużej niż radio, radio samo ponawia próby.</li>
+<li><b>Kreator układów.</b> Osobna strona do budowania nowego układu i przycisk „Wstaw na stronę”.</li>
+<li><b>Oba kolory napisu z przejściem</b> zmienisz w „Kolory radia”.</li>
+<li><b>Długie napisy przewijają się po kolei</b>, a nie wszystkie naraz.</li>
+<li>W jednym oknie zdjęć mieści się najwyżej 10 zdjęć.</li></ul></section>
+
+<section id="start"><h2>Pierwsze uruchomienie</h2><ol>
+<li>Włącz radio. Jeśli nie zna żadnej sieci, uruchomi własną sieć Wi-Fi <b>RadioSetup</b> (bez hasła).</li>
+<li>Połącz się z nią telefonem i otwórz w przeglądarce <b>192.168.4.1</b>.</li>
+<li>Kliknij swoją sieć, wpisz hasło i zapisz. Radio uruchomi się ponownie.</li>
+<li>Adres panelu sprawdzisz na radiu: <b>przytrzymaj gałkę stacji</b> ok. 1 s i puść. Otworzy się ekran Ustawienia.</li>
+<li>Wpisz ten adres w przeglądarce na komputerze lub telefonie w tej samej sieci Wi-Fi.</li></ol></section>
+
+<section id="galki"><h2>Gałki</h2><div class="t"><table>
+<tr><th>Ruch</th><th>Gałka głośności</th><th>Gałka stacji</th></tr>
+<tr><td>Obrót</td><td>głośność</td><td>zmiana stacji</td></tr>
+<tr><td>Kliknięcie</td><td>wyciszenie</td><td>korektor</td></tr>
+<tr><td>Przytrzymanie ok. 1 s</td><td>pogoda na 7 dni</td><td>ekran Ustawienia (adres panelu)</td></tr>
+<tr><td>Przytrzymanie 5 s</td><td>–</td><td>ekran standardowy / własny</td></tr></table></div>
+<h3>Korektor</h3><p>Obrót gałki stacji wybiera Niskie, Średnie lub Wysokie. Kliknięcie zaczyna i kończy zmianę wartości. Przytrzymanie zamyka korektor, po 8 s bez ruchu zamyka się sam.</p>
+<h3>Pogoda</h3><p>Gałka głośności wybiera dzień. Kliknięcie wraca do listy dni, a potem do radia.</p>
+<p>Działanie gałek na własnym ekranie zmienisz w panelu: Własny ekran → <b>⚙️ Przejścia i gałki</b>. Tam ustawisz na przykład przełączanie stron. Na koniec kliknij „Zapisz i pokaż na radiu”.</p></section>
+
+<section id="radio"><h2>Radio i stacje</h2><img src="img/radio.png" alt="Strona Radio w panelu: odtwarzacz, lista stacji i wyszukiwarka" width="1366" height="760">
+<ul><li><b>Dodanie stacji:</b> na stronie Radio wpisz nazwę, wybierz kraj i kliknij „Szukaj”. Stację z własnym adresem dodasz w „Moje stacje” → „Dodaj ręcznie”.</li>
+<li><b>Kolejność:</b> w „Moje stacje” złap wiersz za ⋮⋮ i przeciągnij. Potem kliknij „Zapisz kolejność i zmiany”.</li>
+<li><b>Logo:</b> przycisk „🖼 Logo” przy stacji.</li>
+<li><b>Gdy stacja nie gra:</b> po dwóch nieudanych próbach (ok. 30 s) radio przełączy się na następną.</li></ul></section>
+
+<section id="wifi"><h2>Wi-Fi: kilka sieci</h2><img src="img/wifi.png" alt="Zakładka Wi-Fi z listą zapisanych sieci" width="1500" height="560">
+<ol><li>Otwórz zakładkę <b>Wi-Fi</b> i kliknij sieć na liście „Sieci w okolicy” albo wpisz jej nazwę.</li>
+<li>Wpisz hasło i kliknij <b>„＋ Dodaj do zapisanych”</b>. Muzyka gra dalej. Zapiszesz do 6 sieci.</li>
+<li>„Połącz” lub „Połącz teraz” przełącza sieć od razu i restartuje radio.</li></ol>
+<p><b>Po utracie sieci</b> radio przez 15 s próbuje wrócić do tej samej. Potem szuka pozostałych zapisanych sieci i łączy się z tą, która działa. Stacja włącza się sama.</p>
+<p><b>Po włączeniu</b> radio zaczyna od ostatnio używanej sieci. Jeśli żadna nie działa, uruchamia RadioSetup i co ok. pół minuty próbuje ponownie.</p>
+<div class="w">W innej sieci radio może mieć inny adres panelu. Sprawdzisz go na ekranie Ustawienia.</div></section>
+
+<section id="pogoda"><h2>Pogoda i godzina</h2><p>W zakładce <b>Pogoda</b> wyszukaj miejscowość albo wskaż ją na mapie. Możesz wpisać własną nazwę, która pokaże się na ekranie. Tam też ustawisz strefę czasową. Zmiany zatwierdza „Zapisz ustawienia”.</p></section>
+
+<section id="wyglad"><h2>Wygląd radia</h2>
+<ul><li><b>Ekran główny:</b> przesuwanie, ukrywanie i zmiana wielkości elementów ekranu standardowego oraz jego zdjęcia i tło.</li>
+<li><b>Kolory radia:</b> kolory ekranu standardowego i osobno każdej Twojej strony, jasność, obrót ekranu o 180°.</li></ul>
+<img src="img/kolory.png" alt="Kolory radia: dwa kolory jednego napisu" width="540" height="762">
+<p>Stronę wybierasz przyciskami pod podglądem. Napis, pole z danymi, prostokąt lub kształt pokazuje <b>dwa kolory</b>, gdy ma w kreatorze włączone przejście. Linie i paski mają początek, środek i koniec. Zmiana kolorów jednej strony nie zmienia innych stron ani ekranu standardowego.</p></section>
+
+<section id="kreator"><h2>Własny ekran i Kreator</h2><img src="img/kreator.png" alt="Kreator układów z rzędem przycisków Wstaw na stronę" width="1500" height="860">
+<h3>Strony 1–5</h3><p>Dodajesz je przyciskiem „＋ strona”. Każdą możesz w każdej chwili edytować. Na stronie zmieści się do 150 elementów.</p>
+<h3>🛠 Kreator</h3><p>To miejsce robocze na nowy układ. Gałka nie pokazuje go na radiu, więc możesz budować bez ruszania używanych stron.</p>
+<ol><li>Kliknij <b>🛠 Kreator</b> i dodaj elementy z listy po lewej.</li>
+<li>Przeciągaj je na podglądzie. Pomarańczowy kwadracik zmienia rozmiar, a właściwości są po prawej.</li>
+<li>Kliknij numer przy <b>„Wstaw na stronę”</b>. Jeśli strona jest zajęta, panel zapyta, czy ją zastąpić.</li>
+<li>Kliknij <b>„💾 Zapisz i pokaż na radiu”</b>. Bez tego zmiany się nie zapiszą.</li></ol>
+<ul><li>„Zapisz układ” zapisuje jedną stronę do pliku na komputerze, a „Wczytaj” wstawia ją na wybraną stronę.</li>
+<li>Elementy niżej na liście leżą na wierzchu. Pomyłkę cofa „↶ Cofnij”.</li>
+<li>Szybkość przewijania napisów ustawisz w „⚙️ Przejścia i gałki”.</li></ul></section>
+
+<section id="zdjecia"><h2>Zdjęcia</h2><ul>
+<li><b>Zdjęcia strony głównej:</b> wspólna pula, do 20 zdjęć.</li>
+<li><b>Własne zdjęcie:</b> okno tylko dla jednej strony, do 10 zdjęć z ustawianym czasem zmiany.</li>
+<li><b>Gwiazdka</b> przypina jedno zdjęcie i zatrzymuje pokaz. Ponowne dotknięcie go wznawia.</li>
+<li>Zdjęcia HEIC z iPhone’a panel próbuje zamienić na JPG. Jeśli się nie uda, użyj pliku JPG.</li></ul></section>
+
+<section id="przyp"><h2>Przypomnienia</h2><p>W zakładce <b>Przypomnienia</b> dodasz urodziny, wizyty, spotkania, odliczanie do daty albo liczbę dni od daty. Wpis może być jednorazowy lub coroczny.</p>
+<ul><li>Święta brytyjskie i polskie włączasz przełącznikami, radio liczy je samo.</li>
+<li>Zielona kropka włącza i wyłącza wpis bez usuwania.</li>
+<li>Radio może czytać przypomnienia na głos, także o ustawionej godzinie. Zmiana stacji przerywa czytanie.</li></ul>
+<div class="w">Gdy czytanie jest włączone, a radio gra o północy, wpisy bez ustawionej godziny mogą zostać przeczytane o 00:00.</div></section>
+
+<section id="telefon"><h2>Strony na telefon</h2><p>Zamiast „adres” wpisz adres IP radia:</p><ul>
+<li><b>http://adres/radio</b> – odtwarzacz, stacje i korektor</li><li><b>http://adres/dodaj</b> – przypomnienia</li><li><b>http://adres/zdjecia</b> – zdjęcia</li></ul></section>
+
+<section id="kopia"><h2>Kopia i aktualizacja</h2><h3>Kopia</h3><p>System → <b>Zapis i kopia</b>: osobno stacje, cały wygląd i przypomnienia albo „Zapisz wszystko”. Plik wczytasz w tym samym miejscu. Haseł Wi-Fi nie ma w kopii.</p>
+<h3>Aktualizacja bez kabla</h3><p>System → <b>Aktualizacja</b> → „Sprawdź aktualizację” albo wgranie pliku .bin. Najpierw zrób kopię.</p>
+<div class="w"><b>Radio ze starszą wersją (np. 2.20–2.28)</b> ma mniejsze miejsce na program. Wersja 2.110 wymaga nowego podziału pamięci, więc pierwszy raz trzeba ją wgrać <b>kablem z wyczyszczeniem pamięci</b> (Erase). To kasuje stacje, zdjęcia, ustawienia i Wi-Fi, dlatego wcześniej zapisz pełną kopię w panelu.</div>
+<h3>Kompilacja w Arduino IDE</h3><p>Biblioteki i ustawienia płytki opisuje plik <a href="https://github.com/haczek14/DarkNeon-V2-Radio-ESP32/blob/main/radio_esp32s3/README.txt">README.txt</a> w folderze szkicu. Folder trzymaj w krótkiej ścieżce bez przecinków, np. C:\radio_esp32s3.</p></section>
+
+<section id="problemy"><h2>Problemy</h2><div class="t"><table><tr><th>Co się dzieje</th><th>Co zrobić</th></tr>
+<tr><td>Ekran pokazuje RadioSetup</td><td>Poczekaj 1–2 minuty, radio samo szuka zapisanych sieci. Jeśli hasło się zmieniło, połącz się z RadioSetup i wpisz nowe. Gdy telefon jest połączony z RadioSetup, radio nie ponawia prób.</td></tr>
+<tr><td>Panel się nie otwiera</td><td>Sprawdź adres na ekranie Ustawienia. Telefon lub komputer musi być w tej samej sieci.</td></tr>
+<tr><td>Na telefonie panel jest nieczytelny</td><td>Wyłącz w Chrome „Wersję na komputer” albo użyj stron na telefon.</td></tr>
+<tr><td>Zmiany w kreatorze zniknęły</td><td>Kliknij „Zapisz i pokaż na radiu” przed wyjściem.</td></tr>
+<tr><td>Brak miejsca na zdjęcia</td><td>System → Zapis i kopia → „Wyczyść zbędne pliki”.</td></tr></table></div></section>
+<p><a href="./">← Strona instalacji radia</a></p>
+<footer>DarkNeon V2 by Haczek · © 2026 Haczek – wszelkie prawa zastrzeżone</footer>
+</main></body></html>
