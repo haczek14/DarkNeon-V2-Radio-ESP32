@@ -263,16 +263,16 @@ static void aaSegs(int x, int base, const AAFont &f, const String *txt, const ui
 // kolor dnia tygodnia: sobota zawsze niebieska, niedziela zawsze czerwona
 static uint16_t dayCol(int wd, uint16_t normal) { return wd == 6 ? rgb(0x3da5ff) : (wd == 0 ? rgb(0xff4a4a) : normal); }
 
-struct Mq { String t; int x, base, w; const AAFont *f; uint16_t fg, bg; int tw; bool sc; int off; uint32_t next, pause; int al; int stepMs = 45; bool cont = true; };
+struct Mq { String t; int x, base, w; const AAFont *f; uint16_t fg, bg; int tw; bool sc; int off; uint32_t next, pause; int al; int stepMs = 45; bool cont = true; uint16_t laps = 0; };   // laps: ile razy napis przejechal w calosci
 static void mqDraw(Mq &m) { aaText(m.x, m.base, *m.f, m.t, m.fg, m.bg, m.w, m.al, m.sc ? m.off : -1, 36); }
 static void mqSet(Mq &m, const String &s) {
-  m.t = s; m.tw = aaWidth(*m.f, s); m.sc = m.tw > m.w; m.off = 0; m.pause = m.cont ? 0 : millis() + 1800; m.next = 0; mqDraw(m);
+  m.t = s; m.laps = 0; m.tw = aaWidth(*m.f, s); m.sc = m.tw > m.w; m.off = 0; m.pause = m.cont ? 0 : millis() + 1800; m.next = 0; mqDraw(m);
 }
 static bool mqTick(Mq &m) {   // true, gdy napis przejechal cale okrazenie (albo nie wymaga przewijania) - wtedy kolej na nastepny
   if (!m.sc) return true;
   if (millis() < m.pause || millis() - m.next < (uint32_t)m.stepMs) return false;
   m.next = millis(); m.off++; bool end = false;
-  if (m.off >= m.tw + 36) { m.off = 0; end = true; if (!m.cont) m.pause = millis() + 1200; }
+  if (m.off >= m.tw + 36) { m.off = 0; end = true; m.laps++; if (!m.cont) m.pause = millis() + 1200; }
   mqDraw(m);
   return end;
 }
@@ -283,7 +283,7 @@ static void mqTurn(Mq **a, int n) {   // przewijanie naprzemienne: w danej chwil
 }
 
 // ===================== PRYMITYWY RYSUNKOWE W PAMIECI (wygladzone) =====================
-static uint16_t *cvB; static int cvW, cvH;
+static uint16_t *cvB; static int cvW, cvH; static int cvY0 = 0, cvY1 = 319;   // cvY0..cvY1: pas wierszy, w ktorym wolno rysowac (zwykle caly ekran; przy skladaniu zdjecia w tle - waski pasek)
 static void cvUse(uint16_t *b, int w, int h) { cvB = b; cvW = w; cvH = h; }
 static void cvFill(uint16_t c) { for (int i = 0; i < cvW * cvH; i++) cvB[i] = c; }
 static uint16_t bgAt(int x, int y);
@@ -302,7 +302,7 @@ static void sepLine(int sy, int gx, uint16_t col) {
 }
 static void cvFillBg(int sx, int sy) { for (int y = 0; y < cvH; y++) for (int x = 0; x < cvW; x++) cvB[y * cvW + x] = bgAt(sx + x, sy + y); }
 static inline void cvPx(int x, int y, uint16_t c, float a) {
-  if (x < 0 || y < 0 || x >= cvW || y >= cvH || a <= 0) return;
+  if (x < 0 || y < 0 || x >= cvW || y >= cvH || a <= 0 || y < cvY0 || y > cvY1) return;
   uint16_t *p = &cvB[y * cvW + x];
   *p = a >= 1 ? c : blend565(*p, c, a8(a));
 }
@@ -558,7 +558,7 @@ static void drawWxIcon(int x, int y, int code, bool day, uint16_t bg, int sz = 4
 }
 
 // ===================== STAN EKRANU GLOWNEGO =====================
-static Mq mArt, mTit, mSt;
+static Mq mArt, mTit, mSt, mSb = {"", 16, 295, 0, nullptr, 0, 0, 0, false, 0, 0, 0};   // mSb: dolne lewe pole, gdy ma wlaczone przewijanie
 static String cTime, cDate, cDbm, cLine3, cName, cCnt, cKb, cPT, cCodec;
 static int cVol = -9, cBuf = -1, cPill = -1, cLv = -9, cPlay = -9;
 static uint32_t tClk = 0, tBars = 0, tInfo = 0, tTgt = 0;
@@ -745,6 +745,22 @@ static void drawPill() {
   blit(207 + GX(6), 245 + GY(6), bigBuf, 66, 58);
 }
 static int latchSt = -2; static String codec, kbs;   // rodzaj strumienia i bitrate aktualnej stacji
+struct Fb {   // 2.111: co pokazac, gdy nie ma przypomnienia (1-3 pozycje na zmiane) i jak pokazywac tekst pola
+  uint8_t n = 0, md = 0; uint16_t sec = 10; bool hc = false; uint16_t c = 0; uint8_t d[4] = {0, 0, 0, 0}; String a[4], p[4];   // md: 0 jak dotad, 1 zapala sie, 2 plynnie, 3 przewija sie
+  uint8_t src = 0, i = 0, ph = 0, al = 255; bool done = false, fresh = true; uint32_t t0 = 0, tp = 0, tv = 0, phT = 0, id = 0; int part = 0;   // src: 1 przypomnienie, 2 tekst zastepczy
+  std::vector<String> ps; String full, cur; const AAFont *pf = nullptr, *cf = nullptr; uint8_t csrc = 0; uint16_t c0 = 0; uint8_t gm0 = 0;
+};
+static Fb fbB[2]; static String fbBk[2];   // dolne pola ekranu glownego: 0 lewe, 1 prawe
+static void fbSync(int side); static String fbScroll(Fb &b, const String &rem, bool isLong, uint32_t nm); static void fbMainStep(uint32_t nm);
+static inline bool fbLit(const Fb &b) { return b.md == 1 || b.md == 2; }
+static inline bool fbMainLit(int side) { if ((side ? S.brMode : S.blMode) != 8) return false; fbSync(side); return fbLit(fbB[side]); }
+static String fieldText(int mode, int def);
+static String fieldFb(int def) {   // zawartosc zastepcza dolnego pola wg dawnego wyboru
+  int fb = def == 2 ? S.blFb : S.brFb; if (fb == 8 || fb == 10) fb = 0; const String &ft = def == 2 ? S.blFt : S.brFt;
+  if (fb == 6) return ft; if (fb == 7) return String("");
+  if (fb == 9) { String h = holidayText(); return h.length() ? h : fieldText(def, def); }
+  return fieldText(fb, def);
+}
 static String fieldText(int mode, int def) {   // zawartosc dolnego pola: 0 = domyslna (def)
   if (mode == 0) mode = def;
   char b[40];
@@ -755,11 +771,9 @@ static String fieldText(int mode, int def) {   // zawartosc dolnego pola: 0 = do
     case 4: { struct tm ti; if (!getLocalTime(&ti, 0) || ti.tm_year <= 100) return String("--:--"); snprintf(b, 40, "%02d:%02d  %d.%02d", ti.tm_hour, ti.tm_min, ti.tm_mday, ti.tm_mon + 1); return String(b); }
     case 5: return WiFi.status() == WL_CONNECTED ? WiFi.SSID() : String("brak Wi-Fi");
     case 8: {
+      { int sd = def == 2 ? 0 : 1; if ((sd ? S.brFb : S.blFb) == 10) { fbSync(sd); Mq &m = sd ? mSt : mSb; if (m.laps) { fbB[sd].done = true; m.laps = 0; } return fbScroll(fbB[sd], remText(), m.sc, millis()); } }   // wybrane dane na zmiane
       String r = remText(); if (r.length()) return r;
-      int fb = def == 2 ? S.blFb : S.brFb; if (fb == 8) fb = 0; const String &ft = def == 2 ? S.blFt : S.brFt;
-      if (fb == 6) return ft; if (fb == 7) return String("");
-      if (fb == 9) { String h = holidayText(); return h.length() ? h : fieldText(def, def); }
-      return fieldText(fb, def);
+      return fieldFb(def);
     }   // przypomnienia, a gdy brak - wybrany zamiennik (domyslnie zawartosc domyslna)   // przypomnienia, a gdy brak - zawartosc domyslna
     default: return String("");
   }
@@ -773,11 +787,17 @@ static void drawBottomRight() {
   }
   String nm = S.brMode == 6 ? S.brTxt : (S.brMode == 7 ? String("") : fieldText(S.brMode, 1));
   if (!nm.length()) nm = " ";
-  if (nm != cName) { cName = nm; mqSet(mSt, nm); }
+  if (fbMainLit(1)) { if (cName != "\x02") { cName = "\x02"; mSt.sc = false; fbB[1].fresh = true; } }   // pole rysuje fbMainStep()
+  else if (nm != cName) { cName = nm; if (S.brMode == 8 && S.brFb == 10) mSt.fg = fbB[1].src == 2 && fbB[1].hc ? fbB[1].c : K(C_STATION); mqSet(mSt, nm); }
+  if (fbMainLit(0)) { if (cCnt != "\x02") { cCnt = "\x02"; fbB[0].fresh = true; } return; }
   if (S.blMode != 0) {   // wlasna zawartosc dolnego lewego pola
     String lt = S.blMode == 6 ? S.blTxt : (S.blMode == 7 ? String("") : fieldText(S.blMode, 2));
     String key = "#" + String(S.blMode) + lt;
-    if (key != cCnt) { cCnt = key; aaText(16, 295, F16B, lt.length() ? lt : String(" "), K(C_STATION), t.panel, 172, 0); }
+    if (key != cCnt) {
+      cCnt = key; uint16_t lc = S.blMode == 8 && S.blFb == 10 && fbB[0].src == 2 && fbB[0].hc ? fbB[0].c : K(C_STATION);
+      if (S.blMode == 8 && fbB[0].md == 3) { mSb = {"", 16, 295, 172, &F16B, lc, t.panel, 0, false, 0, 0, 0}; mqSet(mSb, lt.length() ? lt : String(" ")); }
+      else aaText(16, 295, F16B, lt.length() ? lt : String(" "), lc, t.panel, 172, 0);
+    }
     return;
   }
   int n = colCount();
@@ -863,11 +883,11 @@ static Arduino_GFX *gfxReal = nullptr; static Arduino_Canvas *mainCv = nullptr; 
 #define CUST_PICS 10    // najwiecej zdjec w jednym oknie "Wlasne zdjecie"
 #define CUST_LIVE 5     // strony 1-5 sa w obiegu galka
 #define CUST_WORK 6     // strona 6 = kreator ukladow: zawsze dostepna z panelu, poza obiegiem galka i poza liczba stron
-struct CEl { char t = 'r'; int16_t x = 0, y = 0, w = 0, h = 0, x2 = 0, y2 = 0; uint8_t r = 0, bw = 0, al = 0, d = 0, pg = 0; const AAFont *f = nullptr; uint16_t cf = 0, cb = 0, c = 0; bool hf = false, hb = false, alt = false, flip = false, vt = false; float rot = 0; uint16_t cg = 0; bool hg = false; uint8_t gm = 0, st = 0, lr = 34, ta = 0; int16_t zm = 100, ox = 0, oy = 0; uint16_t pids[CUST_PICS] = {0}; uint8_t pn = 0; uint16_t psec = 0, pfv = 0; int16_t tw = 0, mo = -3; String s, last; };   // tw/mo: szerokosc przewijanego napisu i ostatnio narysowane przesuniecie
+struct CEl { char t = 'r'; int16_t x = 0, y = 0, w = 0, h = 0, x2 = 0, y2 = 0; uint8_t r = 0, bw = 0, al = 0, d = 0, pg = 0; const AAFont *f = nullptr; uint16_t cf = 0, cb = 0, c = 0; bool hf = false, hb = false, alt = false, flip = false, vt = false; float rot = 0; uint16_t cg = 0; bool hg = false; uint8_t gm = 0, st = 0, lr = 34, ta = 0; int16_t zm = 100, ox = 0, oy = 0; uint16_t pids[CUST_PICS] = {0}; uint8_t pn = 0; uint16_t psec = 0, pfv = 0; uint8_t pi = 0; uint32_t pt = 0; int16_t kz[CUST_PICS] = {0}; int8_t kx[CUST_PICS] = {0}, ky[CUST_PICS] = {0}; int16_t tw = 0, mo = -3; String s, last, pre; int8_t fbi = -1; };   // fbi: numer wpisu w cFb (pole "Przypomnienie" z tekstem zastepczym)   // tw/mo: szerokosc przewijanego napisu i ostatnio narysowane przesuniecie
 static bool cPgOk(int p);   // czy strona istnieje (strony 1..cPages oraz kreator)
 static int cMqCur = -1;   // element, ktorego napis teraz sie przewija (-1 = zaden)
 static uint8_t cPage = 1, cPages = 1, cTr = 0, cEnc[6] = {0, 0, 0, 0, 0, 0}; static bool cRedraw = false; static uint32_t cPgUntil = 0;   // do tej chwili gałka przypisana do stron zmienia strony (potem wraca do zwyklej funkcji)
-static std::vector<CEl> cel; static bool cOn = false, cPhoto = false; static uint16_t cBg = 0, cBgP[10] = {0}; static uint8_t cPhP[10] = {0}; static uint8_t cTrP[10] = {0}; static bool cTest = false; static uint16_t *cBase = nullptr; static uint32_t cT0 = 0;
+static std::vector<std::pair<int, uint16_t *>> cUnd; static std::vector<Fb> cFb; static std::vector<CEl> cel; static bool cOn = false, cPhoto = false; static uint16_t cBg = 0, cBgP[10] = {0}; static uint8_t cPhP[10] = {0}; static uint8_t cTrP[10] = {0}; static bool cTest = false; static uint16_t *cBase = nullptr; static uint32_t cT0 = 0;
 static const char *CFLD[] = {"time", "times", "date", "dates", "day", "station", "artist", "title", "nowplaying", "temp", "city", "minmax", "hum", "wind", "vol", "dbm", "codec", "buf", "ptime", "rem", "fav", "tmin", "tmax", "stn", "stc", "stnc", "colname", "colnum", "colcnt", "sunrise", "sunset", "daylen", "moon", "moonpct", "moonname", "uv", "press", "rain", "rainp", "aqi", "aqitxt", "pm25", "gbppln", "eurpln", "usdpln", "gbpeur", "cdown", "since", "wclock", "wxall", "daynum", "month", "year"};
 static const char *CICO[] = {"wifi", "speaker", "pin", "note", "drop", "wind", "radio", "sliders", "gear", "antenna", "star"};
 static const char *CBAR[] = {"vol", "buf", "wifi"};
@@ -898,9 +918,10 @@ static void palSel(JsonDocument &d, int pg) {   // paleta kolorow danej strony w
   JsonObject sub = pl[kb].as<JsonObject>(); JsonObject src = sub.isNull() ? pl : sub;
   for (int i = 0; i < C_COUNT; i++) { const char *pv = src[CKEY[i]] | ""; if (pv[0] == '#') { cPal[i] = custCol(pv); cPalOk[i] = true; } }
 }
-static void custGestParse(JsonDocument &d);
+static void custGestParse(JsonDocument &d); static void fbParse(Fb &b, JsonObject o);
 static void custParse(const String &js, bool force) {
-  cel.clear(); cMqCur = -1; cOn = false; cPages = 1; coverWanted = false; cAny = false; if (cLoadPg < 1 || cLoadPg > 9) cLoadPg = 1;
+  for (auto &q : cUnd) free(q.second); cUnd.clear();
+  cel.clear(); cFb.clear(); cMqCur = -1; cOn = false; cPages = 1; coverWanted = false; cAny = false; if (cLoadPg < 1 || cLoadPg > 9) cLoadPg = 1;
   if (!js.length()) return;
   JsonDocument d; if (deserializeJson(d, js) != DeserializationError::Ok) return;
   { String sv = nvLoad("scron"); cOn = force || (sv.length() ? sv == "1" : (d["on"] | false)); }   // wlaczenie wlasnego ekranu pamieta mala wartosc w NVS (bez przepisywania calego pliku)
@@ -929,6 +950,7 @@ static void custParse(const String &js, bool force) {
     e.c = custCol(o["c"] | "#ffffff");
     e.f = custFont(String((const char *)(o["fn"] | "14R")));
     e.s = String((const char *)(o["s"] | ""));
+    if (e.t == 'd' && strcmp(o["d"] | "", "rem")) { e.pre = String((const char *)(o["pre"] | "")); e.pre.trim(); }
     String dn = o["d"] | "time"; e.d = 0; for (uint8_t i = 0; i < sizeof(CFLD) / sizeof(CFLD[0]); i++) if (dn == CFLD[i]) e.d = i;
     if (e.t == 'i') { const char *ic = o["ic"] | "star"; e.d = 0; for (uint8_t i = 0; i < sizeof(CICO) / sizeof(CICO[0]); i++) if (!strcmp(ic, CICO[i])) e.d = i; }
     e.pg = (uint8_t)constrain((int)(o["pg"] | 0), 0, 9); if (e.pg > cPages && e.pg != CUST_WORK) cPages = e.pg;
@@ -943,6 +965,7 @@ static void custParse(const String &js, bool force) {
       for (JsonVariant iv : o["ids"].as<JsonArray>()) { int q = iv | 0; if (q > 0 && q <= 9999 && e.pn < CUST_PICS) e.pids[e.pn++] = (uint16_t)q; }   // osobny zestaw zdjec tego okna (pokaz slajdow)
       if (e.pn) e.x2 = (int16_t)e.pids[0];
       e.psec = (uint16_t)constrain((int)(o["ps"] | 0), 0, 3600); if (e.psec > 0 && e.psec < 10) e.psec = 10;   // najkrotszy czas zmiany zdjec: 10 s
+      if (e.pn > 1 && e.psec > 0) e.pi = (uint8_t)(force ? constrain((int)(o["pv"] | 0), 0, e.pn - 1) : (millis() / 1000UL / e.psec) % e.pn);   // podglad z kreatora pokazuje edytowane zdjecie   // po powrocie na strone nie zaczyna zawsze od pierwszego
       e.pfv = (uint16_t)constrain((int)(o["fv"] | 0), 0, 9999);   // przypiete zdjecie (gwiazdka): wyswietla sie stale, bez zmiany
       e.st = (uint8_t)constrain((int)(o["dm"] | 0), 0, 100);   // przyciemnienie tapety (zdjecia w tle strony)
       e.al = o["pk"].isNull() ? 0 : (uint8_t)(constrain((int)(o["pk"] | 0), 0, 9) + 1);   // ksztalt wielokatny okna (0 = zwykla ramka z zaokragleniem)
@@ -955,8 +978,13 @@ static void custParse(const String &js, bool force) {
     { const char *g2 = o["g2"] | ""; e.hg = g2[0] == '#' || g2[0] == '@'; e.cg = custCol(g2); e.gm = (uint8_t)constrain((int)(o["gm"] | 0), 0, 6); e.ta = (uint8_t)constrain((int)(o["ta"] | 0), 0, 100); }
     if (e.t == 't' || e.t == 'd') e.st = (o["mq"] | 0) ? 1 : 0;
     if (e.t == 'd' && e.d == 49) e.st = 1;   // pelna pogoda zawsze przewija sie, gdy jest za dluga
+    if (e.t == 'd' && e.d == 19 && cFb.size() < 100) { Fb b; fbParse(b, o); if (b.n || b.md) { b.c0 = e.c; b.gm0 = e.gm; if (b.md == 3) e.st = 1; e.fbi = (int8_t)cFb.size(); cFb.push_back(b); } }   // bez nowych ustawien pole dziala jak dotad
     if (e.t == 'b') { e.st = (uint8_t)constrain((int)(o["bs"] | 0), 0, 5); e.vt = (o["vt"] | 0) != 0; }
-    if (e.t == 'u') { e.zm = (int16_t)constrain((int)(o["zm"] | 100), 100, 400); e.ox = (int16_t)constrain((int)(o["ox"] | 0), -100, 100); e.oy = (int16_t)constrain((int)(o["oy"] | 0), -100, 100); }
+    if (e.t == 'u') { e.zm = (int16_t)constrain((int)(o["zm"] | 100), 100, 400); e.ox = (int16_t)constrain((int)(o["ox"] | 0), -100, 100); e.oy = (int16_t)constrain((int)(o["oy"] | 0), -100, 100); 
+      JsonObject kd = o["kd"].as<JsonObject>();   // 2.114: osobny kadr kazdego zdjecia {"id":[powiekszenie, x, y]}; bez niego - wspolny kadr okna, jak dotad
+      for (int i = 0; i < CUST_PICS; i++) { JsonArray q = (kd.isNull() || i >= e.pn) ? JsonArray() : kd[String(e.pids[i])].as<JsonArray>(); const bool own = !q.isNull() && q.size() >= 3, none = !kd.isNull();
+        e.kz[i] = own ? (int16_t)constrain((int)(q[0] | 100), 100, 400) : (none ? 100 : e.zm); e.kx[i] = own ? (int8_t)constrain((int)(q[1] | 0), -100, 100) : (none ? 0 : (int8_t)e.ox); e.ky[i] = own ? (int8_t)constrain((int)(q[2] | 0), -100, 100) : (none ? 0 : (int8_t)e.oy); }
+    }
     if (t == "vinyl") {
       e.st = (o["sp"] | 0) ? 1 : 0; e.lr = (uint8_t)constrain((int)(o["lr"] | 34), 15, 70); e.d = 255;
       const char *ic = o["ic"] | ""; if (ic[0]) { for (uint8_t i = 0; i < ICOC_N; i++) if (!strcmp(ic, ICOC_NAMES[i])) e.d = i; for (uint8_t i = 0; i < ICOM_N; i++) if (!strcmp(ic, ICOM_NAMES[i])) e.d = ICOC_N + i; }
@@ -987,6 +1015,7 @@ static void custRR(int x, int y, int w, int h, int r, int bw, bool hf, uint16_t 
   if (w <= 0 || h <= 0 || (!hf && !(hb && bw > 0))) return;
   float rr = fminf((float)r, fminf(w, h) * 0.5f), cx = x + w * 0.5f, cy = y + h * 0.5f, hx = w * 0.5f - rr, hy = h * 0.5f - rr;
   int x0 = max(0, x - 1), x1 = min(480, x + w + 1), y0 = max(0, y - 1), y1 = min(320, y + h + 1);
+  y0 = max(y0, cvY0); y1 = min(y1, cvY1 + 1);
   bool bord = hb && bw > 0;
   for (int py = y0; py < y1; py++) for (int px = x0; px < x1; px++) {
     float qx = fabsf(px + 0.5f - cx) - hx, qy = fabsf(py + 0.5f - cy) - hy;
@@ -1152,6 +1181,147 @@ static String custVal(uint8_t d, const String &arg) {
   }
   return "";
 }
+// ---- 2.111: pole "Przypomnienie": tekst zastepczy (1-3 pozycje na zmiane) oraz pokazywanie bez przewijania (zapala sie / plynnie) ----
+#define FB_TXT 250   // wlasny napis
+#define FB_HOL 251   // najblizsze swieto
+#define FB_OLD 252   // dolne pole: dawny wybor "gdy brak przypomnienia"
+static void fbParse(Fb &b, JsonObject o) {
+  b.n = (uint8_t)constrain((int)(o["fbn"] | 0), 0, 4); b.md = (uint8_t)constrain((int)(o["fbm"] | 0), 0, 3); b.sec = (uint16_t)constrain((int)(o["fbs"] | 10), 3, 600);
+  const char *cs = o["fbc"] | ""; b.hc = cs[0] == '#' || cs[0] == '@'; b.c = custCol(cs);
+  static const char *KD[4] = {"fb1", "fb2", "fb3", "fb4"}, *KA[4] = {"fa1", "fa2", "fa3", "fa4"}, *KP[4] = {"fp1", "fp2", "fp3", "fp4"};
+  for (int k = 0; k < 4; k++) {
+    const char *dn = o[KD[k]] | "time"; b.d[k] = 0; b.a[k] = String((const char *)(o[KA[k]] | "")); b.p[k] = String((const char *)(o[KP[k]] | "")); b.p[k].trim();
+    if (!strcmp(dn, "txt")) b.d[k] = FB_TXT; else if (!strcmp(dn, "hol")) b.d[k] = FB_HOL;
+    else for (uint8_t i = 0; i < sizeof(CFLD) / sizeof(CFLD[0]); i++) if (i != 19 && !strcmp(dn, CFLD[i])) b.d[k] = i;
+  }
+}
+static String withPre(const String &p, const String &v) { return p.length() && v.length() ? p + " " + v : v; }   // 2.112: "Napis przed", np. "Wschód: 07:46" (bez wartosci nie ma tez napisu)
+static String fbVal(const Fb &b, int k) {
+  if (b.d[k] == FB_TXT) return b.a[k];
+  if (b.d[k] == FB_HOL) { static String h; static uint32_t at = 0; if (!at || millis() - at > 5000) { h = holidayText(); at = millis() | 1; } return h; }
+  if (b.d[k] == FB_OLD) return fieldFb(b.a[k] == "0" ? 2 : 1);
+  return withPre(b.p[k], custVal(b.d[k], b.a[k]));
+}
+static int fbCnt(const Fb &b, const String &rem) {   // ile pozycji do pokazania: aktywne przypomnienia albo teksty zastepcze
+  if (!rem.length()) return b.n;
+  int c = 1, p = 0; while ((p = rem.indexOf(" / ", p)) >= 0) { c++; p += 3; } return c;
+}
+static String fbItem(const Fb &b, const String &rem, int k) {
+  if (!rem.length()) return k < b.n ? fbVal(b, k) : String("");
+  int p = 0; while (k-- > 0) { p = rem.indexOf(" / ", p); if (p < 0) return String(""); p += 3; }
+  int q = rem.indexOf(" / ", p); return q < 0 ? rem.substring(p) : rem.substring(p, q);
+}
+static bool fbMove(Fb &b, const String &rem, uint32_t nm, uint32_t dur, bool hold, String &v) {   // wybiera biezaca pozycje (pomija puste); true = zmienila sie pozycja
+  uint8_t src = rem.length() ? 1 : (b.n ? 2 : 0); int cnt = fbCnt(b, rem); bool ch = false;
+  if (src != b.src) { b.src = src; b.i = 0; b.t0 = nm; b.done = false; ch = true; }
+  if (b.i >= cnt) { b.i = 0; b.t0 = nm; ch = true; }
+  v = cnt ? fbItem(b, rem, b.i) : String("");
+  if (cnt > 1 && (!v.length() || (nm - b.t0 >= dur && !hold))) {
+    for (int k = 1; k < cnt; k++) { int j = (b.i + k) % cnt; String w = fbItem(b, rem, j); if (w.length()) { b.i = j; v = w; ch = true; break; } }
+    b.t0 = nm; b.done = false;
+  }
+  return ch;
+}
+static uint32_t fbDur(const Fb &b) { return b.src == 1 ? 6000 : (uint32_t)b.sec * 1000; }
+static String fbScroll(Fb &b, const String &rem, bool isLong, uint32_t nm) {   // tryby "jak dotad" i "przewija sie": przypomnienia w jednym pasku, teksty zastepcze po kolei (dlugi zmienia sie dopiero po przejechaniu calosci)
+  if (rem.length()) { b.src = 1; return rem; }
+  String v; fbMove(b, rem, nm, fbDur(b), isLong && !b.done, v); return v;
+}
+static const AAFont *fbShrink(const AAFont *f, const String &v, int w) {   // mniejsza czcionka z tej samej rodziny, zeby tekst zmiescil sie w calosci (nie mniej niz ok. 55% i 12 px)
+  static const uint8_t SZ[8] = {34, 22, 18, 16, 14, 12, 11, 10};
+  static const AAFont *const FR[2][8] = {{&F34R, &F22R, &F18R, &F16R, &F14R, &F12R, &F11R, &F10R}, {&F34B, &F22B, &F18B, &F16B, &F14B, &F12B, &F11B, &F10B}};
+  static const AAFont *const FX[3][3] = {{&FP34, &FP22, &FP16}, {&FA34, &FA22, &FA16}, {&FM34, &FM22, &FM16}}; static const uint8_t SX[3] = {34, 22, 16};
+  for (int r = 0; r < 2; r++) for (int i = 0; i < 8; i++) if (FR[r][i] == f) {
+    const int b0 = SZ[i]; while (aaWidth(*FR[r][i], v) > w && i < 7 && SZ[i + 1] >= 12 && SZ[i + 1] * 100 >= 55 * b0) i++;
+    return FR[r][i];
+  }
+  for (int r = 0; r < 3; r++) for (int i = 0; i < 3; i++) if (FX[r][i] == f) { int b0 = SX[i]; while (aaWidth(*FX[r][i], v) > w && i < 2 && SX[i + 1] * 100 >= 55 * b0) i++; return FX[r][i]; }
+  return f;
+}
+static void fbSplit(Fb &b, const AAFont *f0, const String &v, int w) {   // dzieli tekst na czesci mieszczace sie w polu (po slowach)
+  b.ps.clear(); b.full = v; b.pf = fbShrink(f0, v, w);
+  if (aaWidth(*b.pf, v) <= w) { b.ps.push_back(v); return; }
+  auto put = [&](String &t) { t.trim(); if (t.length() && b.ps.size() < 12) b.ps.push_back(fitText(*b.pf, t, w)); t = ""; };
+  String cur; int p = 0, n = v.length();
+  while (p < n) {   // najpierw po fragmentach oddzielonych kropka (opis pogody), za dlugi fragment po slowach
+    int q = v.indexOf(" · ", p); String sg = q < 0 ? v.substring(p) : v.substring(p, q); p = q < 0 ? n : q + 4;
+    String t = cur.length() ? cur + " · " + sg : sg;
+    if (aaWidth(*b.pf, t) <= w) { cur = t; continue; }
+    put(cur);
+    for (int a = 0, m = sg.length(); a < m;) {
+      int e = sg.indexOf(' ', a); if (e < 0) e = m; String wd = sg.substring(a, e); a = e + 1; if (!wd.length()) continue;
+      String x = cur.length() ? cur + " " + wd : wd; if (cur.length() && aaWidth(*b.pf, x) > w) { put(cur); cur = wd; } else cur = x;
+    }
+    if (p < n && b.ps.size() && aaWidth(*b.pf, sg) > w) put(cur);
+  }
+  put(cur); if (b.ps.empty()) b.ps.push_back(String(""));
+}
+static bool fbLitStep(Fb &b, const AAFont *f0, int w, bool test, uint32_t nm) {   // jedna klatka pola bez przewijania; true = trzeba narysowac b.cur (jasnosc b.al)
+  bool draw = false;
+  if (b.fresh || nm - b.tv >= 200) {
+    b.tv = nm; String rem = test ? custVal(19, "") : remText(), v;
+    int np = max(1, (int)b.ps.size()); uint32_t dur = std::max<uint32_t>(fbDur(b), (uint32_t)np * 3000);
+    if (fbMove(b, rem, nm, dur, false, v)) { b.part = 0; b.tp = nm; fbSplit(b, f0, v, w); }
+    else if (v != b.full || b.ps.empty()) { size_t k = b.ps.size(); fbSplit(b, f0, v, w); if (b.ps.size() != k) { b.part = 0; b.tp = nm; } }
+    np = b.ps.size(); if (b.part >= np) { b.part = 0; b.tp = nm; }
+    if (np > 1 && nm - b.tp >= std::max<uint32_t>(3000, fbDur(b) / np)) { b.part = (b.part + 1) % np; b.tp = nm; }
+    uint32_t id = ((uint32_t)b.src << 16) | ((uint32_t)b.i << 8) | (uint32_t)b.part;
+    if (id != b.id) { b.id = id; if (!b.fresh && b.cur.length()) { b.ph = 1; b.phT = nm; } else { b.cur = b.ps[b.part]; b.cf = b.pf; b.csrc = b.src; b.ph = 2; b.phT = nm; if (b.md == 1) { b.ph = 0; b.al = 255; } draw = true; } }
+    else if (b.ph != 1 && b.ps[b.part] != b.cur) { b.cur = b.ps[b.part]; b.cf = b.pf; b.csrc = b.src; draw = true; }   // ta sama pozycja, nowa wartosc (np. minuta): bez mrugania
+  }
+  if (b.ph) {
+    uint32_t t = nm - b.phT, T = b.md == 2 ? 250 : 120; static const uint8_t ST = 51; int a;
+    if (b.ph == 1) {
+      if (t >= T) { b.cur = b.ps[b.part]; b.cf = b.pf; b.csrc = b.src; b.ph = b.md == 2 ? 2 : 0; b.phT = nm; a = b.md == 2 ? 0 : 255; b.al = a ? 0 : 1; }
+      else a = b.md == 2 ? 255 - (int)(t * 255 / T) : 0;
+    } else { if (t >= T) { b.ph = 0; a = 255; } else a = (int)(t * 255 / T); }
+    a = (a + ST / 2) / ST * ST; if (a != b.al) { b.al = (uint8_t)a; draw = true; }   // najwyzej 5 stopni jasnosci w kazda strone
+  }
+  if (b.fresh) { b.fresh = false; draw = true; }
+  return draw;
+}
+static void fbPaint(const Fb &b, const CEl &e, int x, int y, int w, const AAFont &f0, bool cust, uint16_t bg) {   // e: kolory i wyrownanie; y = gorna krawedz pola
+  int h = f0.lh; if (w <= 0 || w * h > TB_PX || !b.cf) return;
+  auto bgp = [&](int px, int py) -> uint16_t { return cust ? cBase[(y + py) * 480 + x + px] : (underOn ? underAt(x + px, y + py) : bg); };
+  for (int py = 0; py < h; py++) for (int px = 0; px < w; px++) tb[py * w + px] = bgp(px, py);
+  if (b.al && b.cur.length()) {
+    const AAFont &f = *b.cf; String t = fitText(f, b.cur, w); int tw = aaWidth(f, t), st = e.al == 0 ? 0 : (e.al == 1 ? (w - tw) / 2 : w - tw);
+    aaDrawE(tb, w, h, st * 16, (h - f.lh) / 2 + f.asc, f, t, e);
+    if (b.al < 255) for (int py = 0; py < h; py++) for (int px = 0; px < w; px++) { uint16_t o = bgp(px, py), &d = tb[py * w + px]; if (d != o) d = mix565(o, d, b.al, 255); }
+  }
+  GF(draw16bitRGBBitmap, x, y, tb, w, h);
+}
+static inline bool custFbLit(const CEl &e) { return e.fbi >= 0 && e.t == 'd' && fbLit(cFb[e.fbi]) && e.f && e.w > 0 && min((int)e.w, 480) * (int)e.f->lh <= TB_PX; }
+static String custElVal(CEl &e, uint32_t nm) {   // wartosc pola z danymi; "Przypomnienie" z tekstem zastepczym ma osobna droge
+  if (e.fbi < 0 || cTest) return withPre(e.pre, custVal(e.d, e.s));
+  Fb &b = cFb[e.fbi]; String v = fbScroll(b, remText(), e.st && e.tw > min((int)e.w, 480), nm);
+  bool alt = b.src == 2 && b.hc; e.c = alt ? b.c : b.c0; e.gm = alt ? 0 : b.gm0; return v;
+}
+static void custFbStep(uint32_t nm) {   // pola "zapala sie" / "plynnie" na wlasnej stronie
+  for (CEl &e : cel) {
+    if ((e.pg && e.pg != cPage) || !custFbLit(e)) continue;
+    Fb &b = cFb[e.fbi]; if (e.last.length() == 1 && e.last[0] == 1) { b.fresh = true; e.last = "\x02"; }   // ekran narysowany od nowa
+    int w = min((int)e.w, 480), x = constrain((int)e.x, 0, 480 - w), y = constrain((int)e.y, 0, 320 - (int)e.f->lh);
+    if (!fbLitStep(b, e.f, w, cTest, nm)) continue;
+    CEl t; t.al = e.al; t.c = b.c0; t.cg = e.cg; t.hg = e.hg; t.gm = b.gm0; if (b.csrc == 2 && b.hc) { t.c = b.c; t.gm = 0; }
+    fbPaint(b, t, x, y, w, *e.f, true, 0);
+  }
+}
+static void fbSync(int side) {   // ustawienia dolnego pola -> fbB[side] (tylko po zmianie)
+  const String &x = side ? S.brX : S.blX; int fb = side ? S.brFb : S.blFb; String k = String(fb) + x; if (k == fbBk[side]) return; fbBk[side] = k;
+  Fb b; JsonDocument d; if (x.length() && deserializeJson(d, x) == DeserializationError::Ok && d.is<JsonObject>()) fbParse(b, d.as<JsonObject>());
+  if (fb != 10) { b.n = 1; b.d[0] = FB_OLD; b.a[0] = String(side); b.hc = false; }
+  fbB[side] = b;
+}
+static void fbMainStep(uint32_t nm) {   // dolne pola ekranu glownego w trybach "zapala sie" / "plynnie"
+  for (int s = 0; s < 2; s++) {
+    if (!fbMainLit(s) || (s ? cName : cCnt) != "\x02") continue;
+    const AAFont *f = s ? mSt.f : &F16B; int w = s ? mSt.w : 172; if (w <= 0 || !f) continue;
+    Fb &b = fbB[s]; if (!fbLitStep(b, f, w, false, nm)) continue;
+    CEl t; t.al = s ? mSt.al : 0; t.c = b.csrc == 2 && b.hc ? b.c : K(C_STATION);
+    fbPaint(b, t, s ? mSt.x : 16, (s ? mSt.base : 295) - f->asc, w, *f, false, thMain.panel);
+  }
+}
 static void custIcon(uint8_t k, float x, float y, uint16_t c) {   // ikony wbudowane (rozmiar staly), rysowane w buforze ekranu
   switch (k) {
     case 0: icoWifi(x, y, c); break; case 1: icoSpeaker(x, y, c); break; case 2: icoPin(x, y, c, cBg); break; case 3: icoNote(x, y, c); break;
@@ -1167,7 +1337,7 @@ static int custNum(uint8_t d) {   // wartosc 0..100 dla paska
 static void custImg(uint16_t *dst, int dw, int dh, int ox, int oy, uint8_t idx, int sz, uint16_t tint) {   // ikona z biblioteki (64x64) skalowana do sz, wygladzona
   bool mono = idx >= ICOC_N; int k = mono ? idx - ICOC_N : idx; const float sc = 64.0f / sz;
   for (int py = 0; py < sz; py++) {
-    int yy = oy + py; if (yy < 0 || yy >= dh) continue;
+    int yy = oy + py; if (yy < 0 || yy >= dh || yy < cvY0 || yy > cvY1) continue;
     for (int px = 0; px < sz; px++) {
       int xx = ox + px; if (xx < 0 || xx >= dw) continue;
       float a = 0, r = 0, g = 0, b = 0;
@@ -1219,7 +1389,7 @@ static void custPhotoDraw(const CEl &e) {   // zdjecie z galerii radia w ramce (
 static int shapeUnit(int k, float *ux, float *uy);
 static int custPicId(const CEl &e) {   // ktore zdjecie z zestawu okna jest teraz widoczne (zmiana co psec sekund)
   if (e.pfv && e.pn > 0) return e.pfv;
-  if (e.pn > 1 && e.psec > 0) return e.pids[(millis() / 1000UL / e.psec) % e.pn];
+  if (e.pn > 1 && e.psec > 0) return e.pids[e.pi % e.pn];   // 2.113: czas liczony od pokazania zdjecia
   return e.pn ? e.pids[0] : e.x2;
 }
 // ---- zdjecia w JPEG (biblioteka JPEGDEC): plik cu_<id>.bin moze byc surowy (naglowek w,h + RGB565) albo JPEG (zaczyna sie od FF D8) ----
@@ -1259,13 +1429,15 @@ static uint16_t *custJpgMem(uint8_t *buf, size_t n, int &w, int &h) {   // rozpa
 static uint16_t *custJpgLoad(File &f, int &w, int &h) {   // JPEG z pliku -> RGB565 w PSRAM (zwolnic free()); nullptr przy bledzie
   size_t n = f.size(); if (n < 100 || n > 300000) return nullptr;
   uint8_t *buf = (uint8_t *)allocBuf(n); if (!buf) return nullptr;
-  f.seek(0); if (f.read(buf, n) != n) { free(buf); return nullptr; }
+  f.seek(0);
+  { const bool ui = xTaskGetCurrentTaskHandle() == uiTask; size_t g = 0; while (g < n) { if (ui) pumpAudio(); size_t r = f.read(buf + g, min((size_t)4096, n - g)); if (!r) break; g += r; } if (g != n) { free(buf); return nullptr; } }   // po 4 KB: dzwiek nie czeka na caly plik
   uint16_t *out = custJpgMem(buf, n, w, h);
   free(buf); return out;
 }
 static void custPicDraw(uint16_t *dst, const CEl &e, int pidOv = -1, uint16_t *jbPre = nullptr, int w0Pre = 0, int h0Pre = 0, int pyA = 0, int pyB = -1) {   // pidOv/jbPre/pyA/pyB: wersja do rysowania z wyprzedzeniem (inne zdjecie, juz rozpakowany JPEG, tylko pasek wierszy)   // wlasne zdjecie wgrane z kreatora (/dane/zdjecia/cu_<id>.bin: naglowek w,h + RGB565), w ramce o ksztalcie jak zdjecia
   if (!fsOk || e.x2 <= 0) return;
   int pid = pidOv >= 0 ? pidOv : custPicId(e);
+  int zm = e.zm, kox = e.ox, koy = e.oy; for (int q = 0; q < e.pn; q++) if (e.pids[q] == pid) { zm = e.kz[q]; kox = e.kx[q]; koy = e.ky[q]; break; }   // kadr tego zdjecia
   File f; uint16_t *jb = nullptr; int w0 = 0, h0 = 0;
   if (jbPre) { jb = jbPre; w0 = w0Pre; h0 = h0Pre; }
   else {
@@ -1282,12 +1454,12 @@ static void custPicDraw(uint16_t *dst, const CEl &e, int pidOv = -1, uint16_t *j
   uint16_t *rowB = rowA ? rowA + w0 : nullptr; int idA = -1, idB = -1; const uint16_t *rA = nullptr, *rB = nullptr;
   float rr = fminf((float)e.r, fminf((float)w, (float)h) * 0.5f), rrCeil = rr + 0.5f;
   float cx = w * 0.5f, cy = h * 0.5f, hx = w * 0.5f - rr, hy = h * 0.5f - rr;
-  float k = fmaxf((float)w / w0, (float)h / h0) * fmaxf(100, (int)e.zm) / 100.0f, invK = 1.0f / k;
+  float k = fmaxf((float)w / w0, (float)h / h0) * fmaxf(100, zm) / 100.0f, invK = 1.0f / k;
   float dw = w0 * k, dh = h0 * k;
-  float left = (w - dw) / 2 - e.ox / 100.0f * (dw - w) / 2, top = (h - dh) / 2 - e.oy / 100.0f * (dh - h) / 2;
+  float left = (w - dw) / 2 - kox / 100.0f * (dw - w) / 2, top = (h - dh) / 2 - koy / 100.0f * (dh - h) / 2;
   uint8_t dimA = e.st ? a8(e.st / 100.0f) : 0;
   float ux[64], uy[64], xs[64]; int pn = e.al ? shapeUnit(e.al - 1, ux, uy) : 0, xm = 0;
-  bool fast1to1 = (jb && w0 == w && h0 == h && e.zm == 100 && !e.ox && !e.oy);
+  bool fast1to1 = (jb && w0 == w && h0 == h && zm == 100 && !kox && !koy);
   int32_t fxStart = (int32_t)lroundf(((xA + 0.5f - left) * invK - 0.5f) * 65536.0f);
   int32_t fxStep = (int32_t)lroundf(invK * 65536.0f);
   static const uint8_t bay[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
@@ -1543,6 +1715,7 @@ static void custFrame(const CEl &e, bool ring) {   // ring: ramka (obwodka), ina
   bool rt = fabsf(e.rot) > 0.01f; float cr = cosf(e.rot * 0.0174533f), sr = sinf(e.rot * 0.0174533f), ext = rt ? sqrtf(hw * hw + hh * hh) : 0;
   float bx = rt ? cx - ext : e.x, by = rt ? cy - ext : e.y, bw2 = rt ? 2 * ext : w, bh2 = rt ? 2 * ext : h;
   int x0 = max(0, (int)floorf(bx - gl - 1)), x1 = min(479, (int)ceilf(bx + bw2 + gl + 1)), y0 = max(0, (int)floorf(by - gl - 1)), y1 = min(319, (int)ceilf(by + bh2 + gl + 1));
+  y0 = max(y0, cvY0); y1 = min(y1, cvY1);
   for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
     float dxp = x + 0.5f - cx, dyp = y + 0.5f - cy, lx = dxp, ly = dyp;
     if (rt) { lx = dxp * cr + dyp * sr; ly = -dxp * sr + dyp * cr; }
@@ -1564,7 +1737,7 @@ static void custArc(const CEl &e) {   // luk/pierscien z plynnym przejsciem kolo
   float cx = e.x + e.w / 2.0f, cy = e.y + e.h / 2.0f, th = max(1, (int)e.bw), rc = R - th / 2, a1 = fmodf(e.x2 + e.rot + 720.0f, 360.0f), span = e.y2 - e.x2;
   if (span <= 0) span += 360; if (span <= 0) span = 360;
   uint16_t c1 = e.c, c2 = e.hf ? e.cf : e.c;
-  for (int y = max(0, (int)floorf(cy - R - 1)); y <= min(319, (int)ceilf(cy + R + 1)); y++) for (int x = max(0, (int)floorf(cx - R - 1)); x <= min(479, (int)ceilf(cx + R + 1)); x++) {
+  for (int y = max(cvY0, (int)floorf(cy - R - 1)); y <= min(cvY1, (int)ceilf(cy + R + 1)); y++) for (int x = max(0, (int)floorf(cx - R - 1)); x <= min(479, (int)ceilf(cx + R + 1)); x++) {
     float dx = x + 0.5f - cx, dy = y + 0.5f - cy, d = sqrtf(dx * dx + dy * dy);
     float cov = 0.5f - (fabsf(d - rc) - th / 2); if (cov <= 0) continue;
     float ang = atan2f(dx, -dy) * 57.29578f; if (ang < 0) ang += 360;
@@ -1680,24 +1853,7 @@ static void custBarDraw(const CEl &e, int v) {   // style e.st: 0 pasek, 1 kresk
   GF(draw16bitRGBBitmap, x, y, tb, w, h);
 }
 static uint32_t cDrawN = 0;   // licznik przebudowan ekranu (zdjecie przygotowane wczesniej traci wtedy wazność)
-static bool cPart = false; static int cRx = 0, cRy = 0, cRw = 480, cRh = 320;   // czesciowe odswiezenie: tylko prostokat okna ze zdjeciem (bez migania calego ekranu)
 static void custBlit(bool anim) {   // pokazuje gotowy ekran; przy zmianie strony z przejsciem (wysuwanie pasami)
-  if (cPart) {
-    if (cRw == 480 && cRx == 0) {
-      for (int r = 0; r < cRh; r += 160) { pumpAudio(); GF(draw16bitRGBBitmap, 0, cRy + r, cBase + (size_t)(cRy + r) * 480, 480, min(160, cRh - r)); }
-    } else if (tb && cRw > 0 && cRw <= TB_PX) {
-      int chMax = max(1, TB_PX / cRw);
-      for (int r = 0; r < cRh; r += chMax) {
-        pumpAudio();
-        int ch = min(chMax, cRh - r);
-        for (int j = 0; j < ch; j++) memcpy(tb + (size_t)j * cRw, cBase + (size_t)(cRy + r + j) * 480 + cRx, (size_t)cRw * 2);
-        GF(draw16bitRGBBitmap, cRx, cRy + r, tb, cRw, ch);
-      }
-    } else {
-      for (int r = 0; r < cRh; r++) { if ((r & 7) == 0) pumpAudio(); GF(draw16bitRGBBitmap, cRx, cRy + r, cBase + (size_t)(cRy + r) * 480 + cRx, cRw, 1); }
-    }
-    return;
-  }
   if (!anim || cTr == 0) { GF(draw16bitRGBBitmap, 0, 0, cBase, 480, 320); return; }
   const int B = 8, H = 320 / B;
   for (int k = 0; k < B; k++) { int i = (cTr == 2) ? B - 1 - k : k; GF(draw16bitRGBBitmap, 0, i * H, cBase + i * H * 480, 480, H); for (uint32_t t8 = millis(); millis() - t8 < 8;) { pumpAudio(); delay(1); } }   // przejscie: w przerwach obslugujemy dzwiek
@@ -1740,6 +1896,43 @@ static void custPage(int d) {   // d: +1 nastepna, -1 poprzednia, 0 pierwsza str
   if (p == cPage) return; cPage = p; cRedraw = true;
 }
 static void custShapeDraw(const CEl &e);
+static uint16_t *undGet(int i) { for (auto &q : cUnd) if (q.first == i) return q.second; return nullptr; }
+static void undSave(const CEl &e) {   // tlo pod oknem ze zdjeciami (zaokraglone rogi, ksztalty): potrzebne, gdy nastepne zdjecie sklada sie w tle
+  int x0 = max(0, (int)e.x), x1 = min(480, e.x + e.w), y0 = max(0, (int)e.y), y1 = min(320, e.y + e.h); if (x1 <= x0 || y1 <= y0 || !psramFound()) return;
+  int i = (int)(&e - &cel[0]); uint16_t *b = undGet(i);
+  if (!b) { b = (uint16_t *)ps_malloc((size_t)(x1 - x0) * (y1 - y0) * 2); if (!b) return; cUnd.push_back({i, b}); }
+  for (int y = y0; y < y1; y++) memcpy(b + (size_t)(y - y0) * (x1 - x0), cBase + (size_t)y * 480 + x0, (size_t)(x1 - x0) * 2);
+}
+static void custElDraw(const CEl &e) {   // jeden element nieruchomy -> cBase
+  if (e.t == 'r') {
+    int sa = 0, sb = 0, sc = 0, sd = 0; uint16_t *sv = (e.ta && e.hf) ? taSnap(e, sa, sb, sc, sd) : nullptr;   // przezroczyste tlo: najpierw sama wypelniona bryla, potem mieszanie, na koncu ramka
+    if (e.gm && e.hf && e.hg) { CEl g = e; g.t = 'G'; g.c = e.cf; g.cf = e.cg; g.hf = true; g.al = e.gm - 1; g.rot = e.rot; custFrame(g, false); if (e.hb && e.bw > 0 && !sv) custRR(e.x, e.y, e.w, e.h, e.r, e.bw, false, 0, true, e.cb); }
+    else custRR(e.x, e.y, e.w, e.h, e.r, e.bw, e.hf, e.cf, e.hb && !sv, e.cb);
+    if (sv) { taBlend(sv, sa, sb, sc, sd, e.ta); if (e.hb && e.bw > 0) custRR(e.x, e.y, e.w, e.h, e.r, e.bw, false, 0, true, e.cb); }
+  }
+  else if (e.t == 'l') {
+    cvUse(cBase, 480, 320); float th = max(1, (int)e.bw);
+    if (!e.hf && !e.hg) cvLine(e.x, e.y, e.x2, e.y2, th, e.c);
+    else { float len = hypotf((float)(e.x2 - e.x), (float)(e.y2 - e.y)); int N = constrain((int)(len / 3), 2, 160);   // linia z przejsciem: poczatek -> srodek -> koniec (krotkie odcinki)
+      for (int i = 0; i < N; i++) { float t0 = i / (float)N, t1 = (i + 1) / (float)N; uint16_t col = barCol(e, (t0 + t1) * 0.5f, e.x + (int)((e.x2 - e.x) * t0), e.y + (int)((e.y2 - e.y) * t0));
+        cvLine(e.x + (e.x2 - e.x) * t0, e.y + (e.y2 - e.y) * t0, e.x + (e.x2 - e.x) * t1, e.y + (e.y2 - e.y) * t1, th, col); } }
+  }
+  else if (e.t == 't') { if (!e.st) custTextAt(cBase, 480, 320, e.x, e.y, e, e.s); }
+  else if (e.t == 'i') { cvUse(cBase, 480, 320); custIcon(e.d, e.x, e.y, e.c); }
+  else if (e.t == 'm') custImg(cBase, 480, 320, e.x, e.y, e.d, e.w, e.c);
+  else if (e.t == 'u') custPicDraw(cBase, e);
+  else if (e.t == 'O') custLogoDraw(cBase, e);
+  else if (e.t == 'C') custCoverDraw(cBase, e);
+  else if (e.t == 's') {
+    if (e.ta && e.hf) { int sa, sb, sc, sd; uint16_t *sv = taSnap(e, sa, sb, sc, sd); CEl f = e; f.hb = false; custShapeDraw(f); taBlend(sv, sa, sb, sc, sd, e.ta); if (e.hb && e.bw > 0) { CEl b = e; b.hf = false; custShapeDraw(b); } }
+    else custShapeDraw(e);
+  }
+  else if (e.t == 'F') custFrame(e, true);
+  else if (e.t == 'G') { if (e.ta) { int sa, sb, sc, sd; uint16_t *sv = taSnap(e, sa, sb, sc, sd); custFrame(e, false); taBlend(sv, sa, sb, sc, sd, e.ta); } else custFrame(e, false); }
+  else if (e.t == 'A') custArc(e);
+  else if (e.t == 'V') { if (!e.st) custVinyl(e); }
+  else if (e.t == 'K') custClockFace(e);
+}
 static void custDraw(bool anim = false) {
   if (cLoadPg != cPage) { custLoadingScr(); custReload(); }   // zmiana strony: radio trzyma w RAM tylko biezaca strone
   if (!cBase) cBase = (uint16_t *)allocBuf(480 * 320 * 2);
@@ -1753,34 +1946,8 @@ static void custDraw(bool anim = false) {
     pumpAudio();   // dzwiek ma pierwszenstwo: po kazdym elemencie karmimy dekoder
     if (e.pg && e.pg != cPage) continue;
     if (e.t == 'p') hasPh = true;
-    if (e.t == 'r') {
-      int sa = 0, sb = 0, sc = 0, sd = 0; uint16_t *sv = (e.ta && e.hf) ? taSnap(e, sa, sb, sc, sd) : nullptr;   // przezroczyste tlo: najpierw sama wypelniona bryla, potem mieszanie, na koncu ramka
-      if (e.gm && e.hf && e.hg) { CEl g = e; g.t = 'G'; g.c = e.cf; g.cf = e.cg; g.hf = true; g.al = e.gm - 1; g.rot = e.rot; custFrame(g, false); if (e.hb && e.bw > 0 && !sv) custRR(e.x, e.y, e.w, e.h, e.r, e.bw, false, 0, true, e.cb); }
-      else custRR(e.x, e.y, e.w, e.h, e.r, e.bw, e.hf, e.cf, e.hb && !sv, e.cb);
-      if (sv) { taBlend(sv, sa, sb, sc, sd, e.ta); if (e.hb && e.bw > 0) custRR(e.x, e.y, e.w, e.h, e.r, e.bw, false, 0, true, e.cb); }
-    }
-    else if (e.t == 'l') {
-      cvUse(cBase, 480, 320); float th = max(1, (int)e.bw);
-      if (!e.hf && !e.hg) cvLine(e.x, e.y, e.x2, e.y2, th, e.c);
-      else { float len = hypotf((float)(e.x2 - e.x), (float)(e.y2 - e.y)); int N = constrain((int)(len / 3), 2, 160);   // linia z przejsciem: poczatek -> srodek -> koniec (krotkie odcinki)
-        for (int i = 0; i < N; i++) { float t0 = i / (float)N, t1 = (i + 1) / (float)N; uint16_t col = barCol(e, (t0 + t1) * 0.5f, e.x + (int)((e.x2 - e.x) * t0), e.y + (int)((e.y2 - e.y) * t0));
-          cvLine(e.x + (e.x2 - e.x) * t0, e.y + (e.y2 - e.y) * t0, e.x + (e.x2 - e.x) * t1, e.y + (e.y2 - e.y) * t1, th, col); } }
-    }
-    else if (e.t == 't') { if (!e.st) custTextAt(cBase, 480, 320, e.x, e.y, e, e.s); }
-    else if (e.t == 'i') { cvUse(cBase, 480, 320); custIcon(e.d, e.x, e.y, e.c); }
-    else if (e.t == 'm') custImg(cBase, 480, 320, e.x, e.y, e.d, e.w, e.c);
-    else if (e.t == 'u') custPicDraw(cBase, e);
-    else if (e.t == 'O') custLogoDraw(cBase, e);
-    else if (e.t == 'C') custCoverDraw(cBase, e);
-    else if (e.t == 's') {
-      if (e.ta && e.hf) { int sa, sb, sc, sd; uint16_t *sv = taSnap(e, sa, sb, sc, sd); CEl f = e; f.hb = false; custShapeDraw(f); taBlend(sv, sa, sb, sc, sd, e.ta); if (e.hb && e.bw > 0) { CEl b = e; b.hf = false; custShapeDraw(b); } }
-      else custShapeDraw(e);
-    }
-    else if (e.t == 'F') custFrame(e, true);
-    else if (e.t == 'G') { if (e.ta) { int sa, sb, sc, sd; uint16_t *sv = taSnap(e, sa, sb, sc, sd); custFrame(e, false); taBlend(sv, sa, sb, sc, sd, e.ta); } else custFrame(e, false); }
-    else if (e.t == 'A') custArc(e);
-    else if (e.t == 'V') { if (!e.st) custVinyl(e); }
-    else if (e.t == 'K') custClockFace(e);
+    if (e.t == 'u' && e.pn > 1 && e.psec > 0 && !e.pfv && (e.r > 0 || e.al > 0)) undSave(e);
+    custElDraw(e);
   }
   if (hasPh && !phOk && !phIds.empty()) phRefresh();
   cFillA = 1.0f;
@@ -1801,7 +1968,7 @@ static void custDataDraw(const CEl &e, const String &v) {
 // Tresc i szerokosc sa sprawdzane co 250 ms (nie co klatke), a na ekran idzie tylko ten napis, ktory sie przesunal.
 static uint32_t cMqT0 = 0, cMqLast = 0, cMqScan = 0; static bool cMqRst = false;
 static inline uint32_t custMqMs() { return (uint32_t)constrain(S.mqMs, 20, 80); }
-static inline bool custMqOn(const CEl &e) { return e.st && (e.t == 't' || e.t == 'd') && (!e.pg || e.pg == cPage) && e.f && e.w > 0 && min((int)e.w, 480) * (int)e.f->lh <= TB_PX; }
+static inline bool custMqOn(const CEl &e) { return e.st && !custFbLit(e) && (e.t == 't' || e.t == 'd') && (!e.pg || e.pg == cPage) && e.f && e.w > 0 && min((int)e.w, 480) * (int)e.f->lh <= TB_PX; }
 static inline bool custMqLong(const CEl &e) { return custMqOn(e) && e.tw > min((int)e.w, 480); }
 static bool custMqPause(uint32_t nm) { return cMqCur < 0 || nm - cMqT0 < 1500; }   // true, gdy zaden napis sie nie przesuwa (brak dlugich napisow albo postoj przed ruszeniem)
 static void custMqNext(uint32_t nm) {   // kolej na nastepny dlugi napis tej strony (przy jednym: on sam, po postoju)
@@ -1824,13 +1991,13 @@ static void custMqStep(uint32_t nm) {   // jedna klatka przewijania (najwyzej co
   for (int i = 0; i < (int)cel.size(); i++) {
     CEl &e = cel[i]; if (!custMqOn(e)) continue;
     bool inv = e.last.length() == 1 && e.last[0] == 1; if (!inv && !all) continue;   // inv: ekran narysowany od nowa
-    String v = e.t == 'd' ? custVal(e.d, e.s) : e.s; if (!inv && v == e.last) continue;
+    String v = e.t == 'd' ? custElVal(e, nm) : e.s; if (!inv && v == e.last) continue;
     e.last = v; e.tw = (int16_t)min(aaWidth(*e.f, v), 32000); e.mo = -3;
     if (!inv && i == cMqCur && !cMqRst) { cMqRst = true; cMqT0 = nm; }   // nowy tytul zaczyna sie od poczatku (raz na kolejke, zeby zmienna tresc nie blokowala pozostalych)
   }
   if (cMqCur < 0 || cMqCur >= (int)cel.size() || !custMqLong(cel[cMqCur])) custMqNext(nm);
   int off = cMqCur < 0 || nm - cMqT0 < 1500 ? 0 : (int)((nm - cMqT0 - 1500) / m);
-  if (cMqCur >= 0 && off >= cel[cMqCur].tw + 40) { custMqNext(nm); off = 0; }
+  if (cMqCur >= 0 && off >= cel[cMqCur].tw + 40) { if (cel[cMqCur].fbi >= 0) cFb[cel[cMqCur].fbi].done = true; custMqNext(nm); off = 0; }
   for (int i = 0; i < (int)cel.size(); i++) {
     CEl &e = cel[i]; if (!custMqOn(e)) continue;
     int o = !custMqLong(e) ? -1 : (i == cMqCur ? off : 0);
@@ -1840,7 +2007,7 @@ static void custMqStep(uint32_t nm) {   // jedna klatka przewijania (najwyzej co
 // ---- zdjecie przygotowane z wyprzedzeniem (2.99): nastepne zdjecie okna jest rozpakowywane i rysowane do bufora w PSRAM po kawalku (12 wierszy na obieg petli),
 // a w chwili zmiany tylko wstawiane - dzieki temu przewijane napisy (wykonawca, tytul, przypomnienie) nie zatrzymuja sie na czas rysowania ----
 static uint16_t *pfBuf = nullptr, *pfJb = nullptr; static uint8_t *pfFileBuf = nullptr; static File pfFile;
-static int pfEl = -1, pfPid = 0, pfRow = 0, pfW0 = 0, pfH0 = 0, pfBad = 0; static uint8_t pfPhase = 0; static bool pfIsJpg = false, pfReady = false;
+static int pfEl = -1, pfPid = 0, pfRow = 0, pfW0 = 0, pfH0 = 0, pfSk = 1, pfOv = 0; static uint32_t pfWait = 0; static uint8_t pfPhase = 0; static bool pfIsJpg = false, pfReady = false;
 static size_t pfSize = 0, pfOff = 0; static uint32_t pfDraw = 0, pfT = 0;
 static void pfDrop() {
   if (pfFile) pfFile.close();
@@ -1855,13 +2022,12 @@ static void cBox(const CEl &o, int &x0, int &y0, int &x1, int &y1) {   // ostro�
   x0 = o.x - m; y0 = o.y - m; x1 = o.x + w + m; y1 = o.y + h + m;
 }
 static bool pfLive(const CEl &o) { return o.t == 'd' || o.t == 'e' || o.t == 'b' || o.t == 'p' || ((o.t == 't' || o.t == 'V') && o.st); }   // rysowane na zywo, nie w cBase
-static bool pfClear(int idx) {   // true, gdy zaden pozniejszy element (rysowany w cBase) nie zachodzi na okno - wtedy mozna wstawic samo zdjecie
-  const CEl &p = cel[idx]; int px0 = p.x, py0 = p.y, px1 = p.x + p.w, py1 = p.y + p.h;
-  for (int j = idx + 1; j < (int)cel.size(); j++) {
-    const CEl &o = cel[j]; if (o.pg && o.pg != cPage) continue; if (pfLive(o)) continue;
-    int a, b, c, d; cBox(o, a, b, c, d); if (a < px1 && c > px0 && b < py1 && d > py0) return false;
-  }
-  return true;
+static bool pfOver(const CEl &p, const CEl &o) {   // czy nieruchomy element lezy na oknie ze zdjeciem
+  int a, b, c, d; const bool rot = fabsf(o.rot) > 0.01f;
+  if (!rot && strchr("uOCm", o.t)) { a = o.x; b = o.y; c = o.x + o.w; d = o.y + o.h; }
+  else if (!rot && strchr("FGrsAVK", o.t)) { int m = o.bw + (o.t == 'F' ? o.d : 0) + 3; a = o.x - m; b = o.y - m; c = o.x + o.w + m; d = o.y + o.h + m; }
+  else cBox(o, a, b, c, d);
+  return a < p.x + p.w && c > p.x && b < p.y + p.h && d > p.y;
 }
 static void custServe() {   // wywolywane z dekodera JPEG (tylko przy rozpakowywaniu z wyprzedzeniem): przewijane napisy, korektor i dzwiek sie nie zatrzymuja
   if (!cBase) return;
@@ -1876,121 +2042,105 @@ static void custServe() {   // wywolywane z dekodera JPEG (tylko przy rozpakowyw
       if (k == e.last) continue; e.last = k; custEqDraw(e);
     }
   }
-  custMqStep(millis());
+  custMqStep(millis()); custFbStep(millis());
+}
+// 2.113: nastepne zdjecie okna sklada sie w tle (pfBuf) po kawalku na obieg petli: plik -> JPEG -> zdjecie pasami po 12 wierszy -> elementy lezace na zdjeciu (ramka, napis, ikona).
+// Na ekran trafia gotowy prostokat, wiec korektor, przewijane napisy i dzwiek nie czekaja na rysowanie strony.
+static void pfFail() {   // zdjecia nie da sie wczytac: nastepne z zestawu, a gdy zadne - sprobujemy po kolejnym okresie
+  int i = pfEl; pfDrop(); if (i < 0 || i >= (int)cel.size()) return;
+  if (++pfSk >= cel[i].pn) { pfSk = 1; cel[i].pt = millis() | 1; }
 }
 static void custPfStep() {
   if (!cBase || !fsOk) return;
-  if (pfDraw != cDrawN) { pfDrop(); pfDraw = cDrawN; pfBad = 0; }
+  if (pfDraw != cDrawN) { pfDrop(); pfDraw = cDrawN; pfSk = 1; pfWait = 0; }
   if (pfReady) return;
   if (pfPhase == 0) {
-    if (pfEl >= 0) pfDrop();
     uint32_t nm = millis(); if (nm - pfT < 300) return; pfT = nm;
+    int bi = -1; int32_t br = 0;   // okno, ktorego kolej wypada najwczesniej
     for (int i = 0; i < (int)cel.size(); i++) {
-      const CEl &e = cel[i];
-      if (e.t != 'u' || e.pn < 2 || e.psec == 0 || e.pfv || (e.pg && e.pg != cPage) || e.x2 <= 0) continue;
-      if (e.w < 8 || e.h < 8) continue;
-      int nid = e.pids[((nm / 1000UL / e.psec) + 1) % e.pn];
-      if (nid == custPicId(e) || nid == pfBad || !pfClear(i)) continue;
-      File f = LittleFS.open("/dane/zdjecia/cu_" + String(nid) + ".bin", "r"); if (!f) { pfBad = nid; continue; }
-      uint16_t hd[2]; bool rd = f.read((uint8_t *)hd, 4) == 4; size_t sz = f.size();
-      if (rd && hd[0] == 0xD8FF && sz >= 100 && sz <= 300000) {
-        uint8_t *fb = (uint8_t *)allocBuf(sz);
-        if (!fb) { f.close(); pfBad = nid; return; }
-        memcpy(fb, hd, 4);
-        pfFile = f; pfFileBuf = fb; pfIsJpg = true; pfSize = sz; pfOff = 4; pfEl = i; pfPid = nid; pfPhase = 1; return;
-      }
-      if (rd && hd[0] >= 2 && hd[1] >= 2 && hd[0] <= 480 && hd[1] <= 320 && sz == 4 + (size_t)hd[0] * hd[1] * 2) {
-        size_t nb = sz - 4; uint16_t *jb = (uint16_t *)allocBuf(nb);
-        if (!jb) { f.close(); pfBad = nid; return; }
-        pfFile = f; pfJb = jb; pfW0 = hd[0]; pfH0 = hd[1]; pfIsJpg = false; pfSize = nb; pfOff = 0; pfEl = i; pfPid = nid; pfPhase = 1; return;
-      }
-      f.close(); pfBad = nid;
+      CEl &e = cel[i]; if (e.t != 'u' || e.pn < 2 || e.psec == 0 || e.pfv || (e.pg && e.pg != cPage) || e.x2 <= 0 || e.w < 8 || e.h < 8) continue;
+      if (!e.pt) e.pt = nm | 1;
+      int32_t r = (int32_t)e.psec * 1000 - (int32_t)(nm - e.pt); if (bi < 0 || r < br) { bi = i; br = r; }
     }
-    return;
+    if (bi < 0) return;
+    pfEl = bi; pfPid = cel[bi].pids[(cel[bi].pi + pfSk) % cel[bi].pn];
+    if (!pfBuf) pfBuf = (uint16_t *)allocBuf(480 * 320 * 2);
+    if (!pfBuf) { pfFail(); return; }
+    File f = LittleFS.open("/dane/zdjecia/cu_" + String(pfPid) + ".bin", "r"); if (!f) { pfFail(); return; }
+    uint16_t hd[2]; bool rd = f.read((uint8_t *)hd, 4) == 4; size_t sz = f.size();
+    if (rd && hd[0] == 0xD8FF && sz >= 100 && sz <= 300000) {
+      pfFileBuf = (uint8_t *)allocBuf(sz); if (!pfFileBuf) { f.close(); pfFail(); return; }
+      memcpy(pfFileBuf, hd, 4); pfFile = f; pfIsJpg = true; pfSize = sz; pfOff = 4; pfPhase = 1; return;
+    }
+    if (rd && hd[0] >= 2 && hd[1] >= 2 && hd[0] <= 480 && hd[1] <= 320 && sz == 4 + (size_t)hd[0] * hd[1] * 2) {
+      pfJb = (uint16_t *)allocBuf(sz - 4); if (!pfJb) { f.close(); pfFail(); return; }
+      pfFile = f; pfW0 = hd[0]; pfH0 = hd[1]; pfIsJpg = false; pfSize = sz - 4; pfOff = 0; pfPhase = 1; return;
+    }
+    f.close(); pfFail(); return;
   }
   if (pfEl < 0 || pfEl >= (int)cel.size() || cel[pfEl].t != 'u') { pfDrop(); return; }
   const CEl &e = cel[pfEl];
-  if (pfPhase == 1) {
+  const int x0 = max(0, (int)e.x), x1 = min(480, e.x + e.w), y0 = max(0, (int)e.y), y1 = min(320, e.y + e.h);
+  if (x1 <= x0 || y1 <= y0) { pfFail(); return; }
+  if (pfPhase == 1) {   // plik po 4 KB, potem rozpakowanie JPEG (w trakcie ida napisy, korektor i dzwiek)
     uint8_t *dstB = pfIsJpg ? pfFileBuf : (uint8_t *)pfJb;
-    if (!pfFile || !dstB) { pfBad = pfPid; pfDrop(); return; }
     size_t chunk = min((size_t)4096, pfSize - pfOff);
-    if (chunk > 0) {
-      pumpAudio();
-      size_t got = pfFile.read(dstB + pfOff, chunk);
-      if (got == 0) { pfBad = pfPid; pfDrop(); return; }
-      pfOff += got;
-    }
+    if (chunk > 0) { pumpAudio(); size_t got = pfFile.read(dstB + pfOff, chunk); if (got == 0) { pfFail(); return; } pfOff += got; }
     if (pfOff < pfSize) return;
     pfFile.close();
     if (pfIsJpg) {
       jpgServe = true; uint16_t *jb = custJpgMem(pfFileBuf, pfSize, pfW0, pfH0); jpgServe = false;
-      free(pfFileBuf); pfFileBuf = nullptr;
-      if (!jb) { pfBad = pfPid; pfDrop(); return; }
-      pfJb = jb;
+      free(pfFileBuf); pfFileBuf = nullptr; if (!jb) { pfFail(); return; } pfJb = jb;
     }
-    if (!pfBuf) pfBuf = (uint16_t *)allocBuf(480 * 320 * 2);
-    if (!pfBuf) { pfBad = pfPid; pfDrop(); return; }
-    int x0 = max(0, (int)e.x), x1 = min(480, e.x + e.w), y0 = max(0, (int)e.y), y1 = min(320, e.y + e.h);
-    if (x1 <= x0 || y1 <= y0) { pfBad = pfPid; pfDrop(); return; }
-    if (e.r > 0 || e.al > 0) { for (int y = y0; y < y1; y++) memcpy(pfBuf + (size_t)y * 480 + x0, cBase + (size_t)y * 480 + x0, (size_t)(x1 - x0) * 2); }
     pfRow = 0; pfPhase = 2; return;
   }
-  if (!pfJb || !pfBuf) { pfDrop(); return; }
-  int h = constrain((int)e.h, 4, 320), to = min(pfRow + 12, h);
-  custPicDraw(pfBuf, e, pfPid, pfJb, pfW0, pfH0, pfRow, to);
-  pfRow = to; if (pfRow >= h) { free(pfJb); pfJb = nullptr; pfReady = true; pfPhase = 0; }
-}
-static void custPfSwap(int i) {   // wstawia gotowe zdjecie: bufor -> cBase -> ekran (tylko prostokat okna, pasami przez tb)
-  const CEl &e = cel[i]; int x0 = max(0, (int)e.x), x1 = min(480, e.x + e.w), y0 = max(0, (int)e.y), y1 = min(320, e.y + e.h);
-  int cw = x1 - x0, chTot = y1 - y0;
-  if (cw > 0 && chTot > 0) {
-    for (int y = y0; y < y1; y++) memcpy(cBase + (size_t)y * 480 + x0, pfBuf + (size_t)y * 480 + x0, (size_t)cw * 2);
-    if (cw == 480 && x0 == 0) {
-      for (int r = 0; r < chTot; r += 160) { pumpAudio(); GF(draw16bitRGBBitmap, 0, y0 + r, cBase + (size_t)(y0 + r) * 480, 480, min(160, chTot - r)); }
-    } else if (tb && cw <= TB_PX) {
-      int chMax = max(1, TB_PX / cw);
-      for (int r = 0; r < chTot; r += chMax) {
-        pumpAudio();
-        int ch = min(chMax, chTot - r);
-        for (int j = 0; j < ch; j++) memcpy(tb + (size_t)j * cw, cBase + (size_t)(y0 + r + j) * 480 + x0, (size_t)cw * 2);
-        GF(draw16bitRGBBitmap, x0, y0 + r, tb, cw, ch);
-      }
-    } else {
-      for (int y = y0; y < y1; y++) { if ((y & 7) == 0) pumpAudio(); GF(draw16bitRGBBitmap, x0, y, cBase + (size_t)y * 480 + x0, cw, 1); }
+  if (pfPhase == 2) {   // zdjecie: pas 12 wierszy
+    int h = constrain((int)e.h, 4, 320), to = min(pfRow + 12, h);
+    if (e.r > 0 || e.al > 0) {
+      const uint16_t *un = undGet(pfEl); int cw = x1 - x0;
+      for (int y = max(y0, e.y + pfRow); y < min(y1, e.y + to); y++) memcpy(pfBuf + (size_t)y * 480 + x0, un ? un + (size_t)(y - y0) * cw : cBase + (size_t)y * 480 + x0, (size_t)cw * 2);
     }
+    custPicDraw(pfBuf, e, pfPid, pfJb, pfW0, pfH0, pfRow, to);
+    pfRow = to; if (pfRow >= h) { free(pfJb); pfJb = nullptr; pfPhase = 3; pfOv = pfEl + 1; pfRow = y0; }
+    return;
+  }
+  // faza 3: to, co lezy na zdjeciu, w tej samej kolejnosci co na stronie; duze elementy pasami po 12 wierszy
+  while (pfOv < (int)cel.size()) { const CEl &o = cel[pfOv]; if ((o.pg && o.pg != cPage) || pfLive(o) || o.t == 'Z' || o.t == 'w' || !pfOver(e, o)) { pfOv++; pfRow = y0; } else break; }
+  if (pfOv >= (int)cel.size()) { pfReady = true; pfPhase = 0; pfWait = 0; return; }
+  const CEl &o = cel[pfOv]; const bool str = strchr("FGArm", o.t) != nullptr;
+  uint16_t *sv = cBase; cBase = pfBuf; cFillA = 1.0f - cTrP[cPage < 10 ? cPage : 1] / 100.0f;
+  if (str) { cvY0 = pfRow; cvY1 = min(pfRow + 11, y1 - 1); }
+  custElDraw(o);
+  cvY0 = 0; cvY1 = 319; cFillA = 1.0f; cBase = sv;
+  pfRow += 12; if (!str || pfRow >= y1) { pfOv++; pfRow = y0; }
+}
+static void custPfSwap(int i) {   // gotowy prostokat: bufor -> cBase -> ekran paskami; miedzy paskami ida dzwiek, korektor i napisy
+  CEl &e = cel[i]; const int x0 = max(0, (int)e.x), x1 = min(480, e.x + e.w), y0 = max(0, (int)e.y), y1 = min(320, e.y + e.h), cw = x1 - x0;
+  for (int y = y0; y < y1; y++) memcpy(cBase + (size_t)y * 480 + x0, pfBuf + (size_t)y * 480 + x0, (size_t)cw * 2);
+  for (int k = 0; k < e.pn; k++) if (e.pids[k] == pfPid) e.pi = (uint8_t)k;
+  const int sh = constrain(7680 / max(1, cw), 8, 40);   // pasek ok. 5 ms na magistrali ekranu
+  for (int y = y0; y < y1; y += sh) {
+    int ch = min(sh, y1 - y);
+    for (int j = 0; j < ch; j++) memcpy(tb + (size_t)j * cw, pfBuf + (size_t)(y + j) * 480 + x0, (size_t)cw * 2);
+    GF(draw16bitRGBBitmap, x0, y, tb, cw, ch);
+    custServe();
   }
   for (int j = 0; j < (int)cel.size(); j++) { CEl &o = cel[j]; if (j == i || (o.pg && o.pg != cPage)) continue; int a, b, c, d; cBox(o, a, b, c, d); if (a < x1 && c > x0 && b < y1 && d > y0) o.last = "\x01"; }   // dane na zywo w tym miejscu rysuja sie od nowa
-  cT0 = 0; pfReady = false; pfEl = -1; pfPhase = 0;
+  e.pt = millis() | 1; cT0 = 0; pfReady = false; pfEl = -1; pfPhase = 0; pfSk = 1; pfWait = 0;
 }
 static void custTick() {
-  if (cRedraw) { cRedraw = false; custDraw(true); for (auto &e : cel) { if (e.t != 'u' || e.pn < 2 || e.psec == 0 || (e.pg && e.pg != cPage)) continue; e.last = String(custPicId(e)); } return; }   // znacznik zdjecia zapamietany od razu: bez zbednego drugiego przerysowania po zmianie strony
-  bool mqHold = false;   // zmiana zdjecia czeka na wspolny postoj przewijanych napisow (najwyzej 3 s), zeby nie ucinac napisu w polowie
-  if (cBase) {
-    static uint32_t defT = 0; bool pend = false;
-    for (const CEl &e : cel) { if (e.t != 'u' || e.pn < 2 || e.psec == 0 || (e.pg && e.pg != cPage)) continue; if (String(custPicId(e)) != e.last) { pend = true; break; } }
-    if (pend) { uint32_t nm0 = millis(); if (!custMqPause(nm0)) { if (!defT) defT = nm0; if (nm0 - defT < 3000) mqHold = true; else defT = 0; } else defT = 0; } else defT = 0;
-  }
-  if (cBase && !mqHold) {   // pokaz slajdow wlasnych zdjec: gdy minie czas, rysujemy ekran od nowa z nastepnym zdjeciem
-    bool ch = false, full = false; int nch = 0, chI = -1; int rx0 = 480, ry0 = 320, rx1 = 0, ry1 = 0; static uint32_t lgSeen = 0; uint32_t lgNow = logoVer * 2 + (logoOk ? 1 : 0) + coverVer * 7919u + (coverOk ? 3 : 0);
-    for (int ei = 0; ei < (int)cel.size(); ei++) {
-      CEl &e = cel[ei];
-      if ((e.t == 'O' || e.t == 'C') && (!e.pg || e.pg == cPage)) { if (lgNow != lgSeen) { lgSeen = lgNow; ch = true; full = true; } continue; }   // zmiana stacji = nowe logo
-      if (e.t != 'u' || e.pn < 2 || e.psec == 0 || (e.pg && e.pg != cPage)) continue;
-      String k = String(custPicId(e));
-      if (k != e.last) { e.last = k; ch = true; nch++; chI = ei; if (e.w >= 470 && e.h >= 310) full = true; else { rx0 = min(rx0, (int)e.x - 6); ry0 = min(ry0, (int)e.y - 6); rx1 = max(rx1, (int)e.x + (int)e.w + 6); ry1 = max(ry1, (int)e.y + (int)e.h + 6); } }
-    }
-    if (ch && nch == 1 && pfReady && pfEl == chI && pfDraw == cDrawN && pfPid == custPicId(cel[chI])) { custPfSwap(chI); return; }   // zdjecie bylo gotowe: sama wymiana, bez przerysowywania ekranu
-    if (ch) {
-      cPart = !full && rx1 > rx0 && ry1 > ry0;
-      if (cPart) { cRx = max(0, rx0); cRy = max(0, ry0); cRw = min(480, rx1) - cRx; cRh = min(320, ry1) - cRy; if (cRw <= 0 || cRh <= 0) cPart = false; }
-      custDraw(false); cPart = false;
-      for (auto &e : cel) { if (e.t != 'u' || e.pn < 2 || e.psec == 0 || (e.pg && e.pg != cPage)) continue; e.last = String(custPicId(e)); }   // custReset() zeruje e.last - bez tego pokaz slajdow rysowalby ekran w kolko i dane na zywo nigdy by sie nie narysowaly
-      return;
-    }
+  if (cRedraw) { cRedraw = false; custDraw(true); return; }
+  if (cBase) {   // zmiana stacji lub okladki = nowe logo na stronie
+    static uint32_t lgSeen = 0; uint32_t lgNow = logoVer * 2 + (logoOk ? 1 : 0) + coverVer * 7919u + (coverOk ? 3 : 0);
+    if (lgNow != lgSeen) for (const CEl &e : cel) if ((e.t == 'O' || e.t == 'C') && (!e.pg || e.pg == cPage)) { lgSeen = lgNow; custDraw(false); return; }
   }
   if (!cBase) return;
   custPfStep();
-  custMqStep(millis());
+  if (pfReady && pfEl >= 0 && pfEl < (int)cel.size()) {   // nastepne zdjecie czeka gotowe: po uplywie czasu i w chwili postoju przewijanych napisow (najdluzej 30 s)
+    uint32_t nm = millis(); CEl &p = cel[pfEl];
+    if ((int32_t)(nm - p.pt) >= (int32_t)p.psec * 1000) { if (!pfWait) pfWait = nm | 1; if (custMqPause(nm) || (int32_t)(nm - pfWait) > 30000) custPfSwap(pfEl); }
+  }
+  custMqStep(millis()); custFbStep(millis());
   bool anyEq = false, anyPh = false;
   for (const CEl &e : cel) { if (e.pg && e.pg != cPage) continue; if (e.t == 'e') anyEq = true; else if (e.t == 'p') anyPh = true; }
   if (anyEq) {
@@ -2010,11 +2160,11 @@ static void custTick() {
     if (e.t == 'b') { int bv = custNum(e.d); String bk = String(bv); if (bk == e.last) continue; e.last = bk; custBarDraw(e, bv); continue; }
     if (e.t == 'w') { if (!wx.ok) continue; String wk = String(wx.code) + (wx.day ? "d" : "n"); if (wk == e.last) continue; e.last = wk; { uint16_t wbg = cBg; const bool wsolid = e.alt && e.hb; if (wsolid) wbg = e.cb; else if (cBase && e.x >= 0 && e.y >= 0 && e.x < 478 && e.y < 318) wbg = cBase[(size_t)(e.y + 2) * 480 + (e.x + 2)]; wxBase = wsolid ? nullptr : cBase; drawWxIcon(e.x, e.y, wx.code, wx.day, wbg, e.w); wxBase = nullptr; } continue; }
     if (e.t == 'V' && e.st) { String vk = String((int)((millis() / 200) % 18)); if (vk == e.last) continue; e.last = vk; custVinylSpin(e, ((millis() / 200) % 18) * 20.0f); continue; }
-    if ((e.t == 't' || e.t == 'd') && e.st) continue;
+    if (((e.t == 't' || e.t == 'd') && e.st) || custFbLit(e)) continue;
     if (e.t == 'Z') { struct tm ti; if (!getLocalTime(&ti, 0)) continue; char zb[12]; snprintf(zb, sizeof(zb), "%02d%02d%02d", ti.tm_hour, ti.tm_min, e.al ? ti.tm_sec : 0); String zz = zb; if (zz == e.last) continue; e.last = zz; custSegDraw(e, ti); continue; }
     if (e.t == 'K') { struct tm ti; if (!getLocalTime(&ti, 0)) continue; char kb[12]; snprintf(kb, sizeof(kb), "%02d%02d%02d", ti.tm_hour, ti.tm_min, e.al ? ti.tm_sec : 0); String kk = kb; if (kk == e.last) continue; e.last = kk; custClockHands(e, ti); continue; }
     if (e.t != 'd') continue;
-    String v = custVal(e.d, e.s); if (v == e.last) continue;
+    String v = custElVal(e, n); if (v == e.last) continue;
     e.last = v; custDataDraw(e, v);
   }
 }
@@ -2029,6 +2179,7 @@ static void mainStaticState() {
   mTit = {"", 326 + EX(E_TITLE, 4), 155 + EY(E_TITLE, 4), EH(E_TITLE) ? 0 : 140, &ef(E_TITLE, F18B), K(C_TITLE), t.panel, 0, false, 0, 0, 0};
   mSt = {"", 297 + EX(E_STATION, 7), 295 + EY(E_STATION, 7), EH(E_STATION) ? 0 : 165, &ef(E_STATION, F16B), K(C_STATION), t.panel, 0, false, 0, 0, 0, 1};
   mArt.stepMs = mTit.stepMs = mSt.stepMs = 45; mArt.cont = mTit.cont = mSt.cont = true;
+  mSb.sc = false;
   for (int i = 0; i < 12; i++) { barLv[i] = 0; barTg[i] = 0; }
   cTime = cDate = cDbm = cLine3 = cName = cCnt = cKb = ""; cVol = -9; cBuf = -1; cPill = -1; cLv = -9; cPlay = -9;
   dirtyNow = dirtyLogo = dirtyBottom = dirtyVol = dirtyWx = true;
@@ -2179,7 +2330,8 @@ static void mainTick() {
   if (n - tClk > 500) { tClk = n; drawClockBox(); drawWifiWidget(); drawPill(); drawVolWidget(); }
   if (n - tInfo > 1000) { tInfo = n; drawInfo(); drawBottomRight(); }
   if (n - tBars > 35) { tBars = n; barsStep(); }
-  { static Mq *mqs[3] = {&mArt, &mTit, &mSt}; mqTurn(mqs, 3); }
+  { static Mq *mqs[4] = {&mArt, &mTit, &mSt, &mSb}; mqTurn(mqs, 4); }
+  fbMainStep(n);
   mirDyn = true;
 }
 

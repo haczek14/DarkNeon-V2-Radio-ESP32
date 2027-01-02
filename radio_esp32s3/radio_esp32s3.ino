@@ -28,7 +28,7 @@
 #include <Update.h>
 #include "esp_sntp.h"
 #include <algorithm>
-#define FW_VERSION "2.110"                       // numer wersji programu (porownywany z tagiem Release na GitHubie, np. v2.21)
+#define FW_VERSION "2.114"                       // numer wersji programu (porownywany z tagiem Release na GitHubie, np. v2.21)
 #define GH_REPO_DEFAULT "haczek14/DarkNeon-V2-Radio-ESP32"   // domyslne repozytorium z aktualizacjami (zmienisz w panelu: System > Aktualizacja)
 #include <LittleFS.h>
 #include <Preferences.h>
@@ -198,13 +198,13 @@ struct Settings {
   int pillShape = 0;       // ksztalt loga w pastylce: 0 kolo, 1 kwadrat
   int mqMs = 30;   // szybkosc przewijanych napisow: milisekundy na 1 piksel (20 szybko ... 80 wolno)
   bool holUK = true, holPL = true; int holLead = 3;   // swieta UK i polskie liczone przez radio (nie zajmuja wpisow), wyprzedzenie w dniach
-  int blFb = 0, brFb = 0;   // gdy brak przypomnien w polu (tryb 8): 0 domyslna zawartosc, 1-5 jak tryby pola, 6 wlasny napis, 7 puste, 9 najblizsze swieto
+  int blFb = 0, brFb = 0;   // gdy brak przypomnien w polu (tryb 8): 0 domyslna zawartosc, 1-5 jak tryby pola, 6 wlasny napis, 7 puste, 9 najblizsze swieto, 10 wybrane dane (blX/brX: 1-3 pozycje)
   int blMode = 0, brMode = 0;   // dolne pola: co pokazuja (0 domyslnie, 1 nazwa stacji, 2 licznik, 3 rodzaj i kbps, 4 godzina i data, 5 nazwa Wi-Fi, 6 wlasny napis, 7 puste)
   bool remSpeak = false;   // czytanie przypomnien na glos
   int remMin = 1;          // po ilu minutach od wlaczenia radia czytac (0-60)
   int remSp = 255;         // maska rodzajow (ikon) przypomnien czytanych na glos
   int remDays = 7;         // przypomnienia: ile dni przed terminem pokazywac napis (1-14)
-  String blTxt = "", brTxt = "", blFt = "", brFt = "";   // wlasne napisy dolnych pol
+  String blTxt = "", brTxt = "", blFt = "", brFt = "", blX = "", brX = "";   // wlasne napisy dolnych pol
   int pillMode = 0;        // srodkowa pastylka: 0 antenka i NA ZYWO, 1 tylko logo stacji, 2 logo nad napisem
   int panTr = 0;           // przezroczystosc paneli na ekranie glownym w % (0 = pelne wypelnienie, jak dotad)
   float mT = 7, mMin = 5, mMax = 9, mWind = 12;
@@ -225,7 +225,7 @@ bool saveSettings() {
   JsonDocument d;
   d["city"] = S.city; d["lat"] = S.lat; d["lon"] = S.lon; d["tz"] = S.tz; d["bright"] = S.bright; d["vol"] = S.vol;
   d["eq0"] = S.eq[0]; d["eq1"] = S.eq[1]; d["eq2"] = S.eq[2]; d["col"] = S.col; d["st"] = S.stId;
-  d["mqMs"] = S.mqMs; d["holUK"] = S.holUK; d["holPL"] = S.holPL; d["holLead"] = S.holLead; d["blFb"] = S.blFb; d["brFb"] = S.brFb; d["blFt"] = S.blFt; d["brFt"] = S.brFt; d["remSpeak"] = S.remSpeak; d["remMin"] = S.remMin; d["remSp"] = S.remSp; d["autoLoc"] = S.autoLoc; d["useCoords"] = S.useCoords; d["dst"] = S.dst; d["wxLabel"] = S.wxLabel; d["wxManual"] = S.wxManual; d["stList"] = S.stList; d["flip"] = S.flip; d["phMode"] = S.phMode; d["phSec"] = S.phSec; d["phRand"] = S.phRand; d["phSel"] = S.phSel; d["panTr"] = S.panTr; d["pillMode"] = S.pillMode; d["pillShape"] = S.pillShape; d["bgOn"] = S.bgOn; d["bgDim"] = S.bgDim; d["blMode"] = S.blMode; d["brMode"] = S.brMode; d["blTxt"] = S.blTxt; d["brTxt"] = S.brTxt; d["remDays"] = S.remDays;
+  d["mqMs"] = S.mqMs; d["holUK"] = S.holUK; d["holPL"] = S.holPL; d["holLead"] = S.holLead; d["blFb"] = S.blFb; d["brFb"] = S.brFb; d["blFt"] = S.blFt; d["brFt"] = S.brFt; d["blX"] = S.blX; d["brX"] = S.brX; d["remSpeak"] = S.remSpeak; d["remMin"] = S.remMin; d["remSp"] = S.remSp; d["autoLoc"] = S.autoLoc; d["useCoords"] = S.useCoords; d["dst"] = S.dst; d["wxLabel"] = S.wxLabel; d["wxManual"] = S.wxManual; d["stList"] = S.stList; d["flip"] = S.flip; d["phMode"] = S.phMode; d["phSec"] = S.phSec; d["phRand"] = S.phRand; d["phSel"] = S.phSel; d["panTr"] = S.panTr; d["pillMode"] = S.pillMode; d["pillShape"] = S.pillShape; d["bgOn"] = S.bgOn; d["bgDim"] = S.bgDim; d["blMode"] = S.blMode; d["brMode"] = S.brMode; d["blTxt"] = S.blTxt; d["brTxt"] = S.brTxt; d["remDays"] = S.remDays;
   { JsonArray pa = d["pn"].to<JsonArray>(); for (int i = 0; i < 6; i++) { pa.add(S.pnF[i]); pa.add(S.pnB[i]); pa.add((int)S.pnT[i]); } }
   d["mT"] = S.mT; d["mMin"] = S.mMin; d["mMax"] = S.mMax; d["mWind"] = S.mWind; d["mHum"] = S.mHum; d["mCloud"] = S.mCloud; d["mCode"] = S.mCode; d["mDay"] = S.mDay;
   JsonObject co = d["colors"].to<JsonObject>();
@@ -248,7 +248,7 @@ void loadSettings() {
   S.autoLoc = d["autoLoc"] | S.autoLoc; S.useCoords = d["useCoords"] | S.useCoords; S.dst = d["dst"] | S.dst; S.wxLabel = d["wxLabel"] | S.wxLabel; S.wxManual = d["wxManual"] | S.wxManual; S.stList = d["stList"] | S.stList; S.flip = d["flip"] | S.flip; S.phMode = d["phMode"] | S.phMode; S.phSec = d["phSec"] | S.phSec; S.phRand = d["phRand"] | S.phRand; S.phSel = d["phSel"] | S.phSel; S.panTr = constrain((int)(d["panTr"] | S.panTr), 0, 100); S.bgOn = d["bgOn"] | S.bgOn; S.bgDim = constrain((int)(d["bgDim"] | S.bgDim), 0, 85); S.pillMode = constrain((int)(d["pillMode"] | S.pillMode), 0, 2);
   S.pillShape = constrain((int)(d["pillShape"] | S.pillShape), 0, 1); S.blMode = constrain((int)(d["blMode"] | S.blMode), 0, 8); S.brMode = constrain((int)(d["brMode"] | S.brMode), 0, 8);
   S.remDays = constrain((int)(d["remDays"] | S.remDays), 1, 14);
-  S.mqMs = constrain((int)(d["mqMs"] | S.mqMs), 20, 80); S.holUK = d["holUK"] | S.holUK; S.holPL = d["holPL"] | S.holPL; S.holLead = constrain((int)(d["holLead"] | S.holLead), 0, 14); S.blFb = constrain((int)(d["blFb"] | S.blFb), 0, 9); S.brFb = constrain((int)(d["brFb"] | S.brFb), 0, 9); S.blFt = String(d["blFt"] | S.blFt.c_str()); S.brFt = String(d["brFt"] | S.brFt.c_str());
+  S.mqMs = constrain((int)(d["mqMs"] | S.mqMs), 20, 80); S.holUK = d["holUK"] | S.holUK; S.holPL = d["holPL"] | S.holPL; S.holLead = constrain((int)(d["holLead"] | S.holLead), 0, 14); S.blFb = constrain((int)(d["blFb"] | S.blFb), 0, 10); S.brFb = constrain((int)(d["brFb"] | S.brFb), 0, 10); S.blFt = String(d["blFt"] | S.blFt.c_str()); S.brFt = String(d["brFt"] | S.brFt.c_str()); S.blX = String(d["blX"] | S.blX.c_str()); S.brX = String(d["brX"] | S.brX.c_str());
   S.remSpeak = d["remSpeak"] | S.remSpeak; S.remMin = constrain((int)(d["remMin"] | S.remMin), 0, 60); S.remSp = (int)(d["remSp"] | S.remSp) & 255;
   S.blTxt = String(d["blTxt"] | S.blTxt.c_str()); S.brTxt = String(d["brTxt"] | S.brTxt.c_str());
   if (d["pn"].is<JsonArray>() && d["pn"].as<JsonArray>().size() >= 18) { JsonArray pa = d["pn"]; for (int i = 0; i < 6; i++) { S.pnF[i] = pa[i*3] ? 1 : 0; S.pnB[i] = pa[i*3+1] ? 1 : 0; S.pnT[i] = constrain((int)pa[i*3+2], -1, 100); } }
