@@ -28,7 +28,7 @@
 #include <Update.h>
 #include "esp_sntp.h"
 #include <algorithm>
-#define FW_VERSION "2.114"                       // numer wersji programu (porownywany z tagiem Release na GitHubie, np. v2.21)
+#define FW_VERSION "2.115"                       // numer wersji programu (porownywany z tagiem Release na GitHubie, np. v2.21)
 #define GH_REPO_DEFAULT "haczek14/DarkNeon-V2-Radio-ESP32"   // domyslne repozytorium z aktualizacjami (zmienisz w panelu: System > Aktualizacja)
 #include <LittleFS.h>
 #include <Preferences.h>

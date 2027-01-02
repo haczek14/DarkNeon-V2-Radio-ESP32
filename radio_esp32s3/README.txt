@@ -351,3 +351,4 @@ oraz "Jak pokazywac": jak dotad, zapala sie, plynnie, przewija sie. Dotychczasow
 2.113: "Gdy brak przypomnienia pokaz": do 4 pozycji. Pokaz zdjec na wlasnej stronie: nastepne zdjecie razem z ramka i napisami na nim sklada sie w tle po kawalku,
 a zmiana czeka na postoj przewijanych napisow (najdluzej 30 s); czas zmiany liczy sie od pokazania zdjecia.
 2.114: "Wlasne zdjecie": kadr osobny dla kazdego zdjecia, przesuwanie zdjecia myszka lub palcem (lapka w srodku zdjecia albo kwadrat w prawej kolumnie), kolko = powiekszenie. Radio dostaje kadr raz, po skonczonym ruchu.
+2.115: pola Wykonawca, Tytul i Wykonawca - Tytul na wlasnych stronach: "Gdy brak utworu pokaz" (do 4 pozycji); tekst zastepczy moze miec przejscie dwoch kolorow (takze w dolnych polach).

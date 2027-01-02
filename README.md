@@ -8,7 +8,7 @@ Internetowe radio na ESP32-S3 (ekran 4" ILI9488, DAC PCM5102, dwa enkodery).
 - Instrukcja obsługi: https://haczek14.github.io/DarkNeon-V2-Radio-ESP32/instrukcja.html
 - Aplikacja na telefon (Android, opcjonalnie): https://haczek14.github.io/DarkNeon-V2-Radio-ESP32/#aplikacja
 
-Kod w repozytorium: wersja **2.114**. Nowy podział pamięci (`partitions.csv`): radio z wersją starszą niż 2.110 trzeba raz wgrać kablem z opcją Erase, po zapisaniu pełnej kopii w panelu.
+Kod w repozytorium: wersja **2.115**. Nowy podział pamięci (`partitions.csv`): radio z wersją starszą niż 2.110 trzeba raz wgrać kablem z opcją Erase, po zapisaniu pełnej kopii w panelu.
 
 ## Zrzuty ekranu
 
